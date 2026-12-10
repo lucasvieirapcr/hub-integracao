@@ -1,4 +1,4 @@
-# Oracle, SFTP e APIs simuladas. Variáveis no .env (make env).
+# Oracle, SFTP, APIs simuladas e receptor de webhooks do hub. Variáveis no .env (make env).
 
 name: hub-de-integracao
 
@@ -83,7 +83,7 @@ services:
       CRM_RATE_LIMIT_PER_MINUTE: ${CRM_RATE_LIMIT_PER_MINUTE:-60}
       CRM_RATE_LIMIT_BURST: ${CRM_RATE_LIMIT_BURST:-10}
       CRM_WEBHOOK_SECRET: ${CRM_WEBHOOK_SECRET:?defina CRM_WEBHOOK_SECRET no .env}
-      CRM_WEBHOOK_URL: ${CRM_WEBHOOK_URL:-}
+      CRM_WEBHOOK_URL: ${CRM_WEBHOOK_URL:-http://webhook-receiver:8000/webhooks/crm}
     ports:
       - "8002:8000"
     volumes:
@@ -101,13 +101,33 @@ services:
       PAYMENTS_RATE_LIMIT_PER_MINUTE: ${PAYMENTS_RATE_LIMIT_PER_MINUTE:-60}
       PAYMENTS_RATE_LIMIT_BURST: ${PAYMENTS_RATE_LIMIT_BURST:-10}
       PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?defina PAYMENTS_WEBHOOK_SECRET no .env}
-      PAYMENTS_WEBHOOK_URL: ${PAYMENTS_WEBHOOK_URL:-}
+      PAYMENTS_WEBHOOK_URL: ${PAYMENTS_WEBHOOK_URL:-http://webhook-receiver:8000/webhooks/payments}
     ports:
       - "8003:8000"
     volumes:
       - payments-data:/app/db
       - ./simulator/chaos.yaml:/app/chaos/chaos.yaml:ro
       - ./data/chaos:/app/data/chaos
+
+  webhook-receiver:
+    build:
+      context: .
+      dockerfile: integrations/Dockerfile
+    image: hub-de-integracao/webhook-receiver:local
+    command: ["uvicorn", "--factory", "integrations.webhook_receiver:create_app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      ORACLE_HOST: oracle
+      ORACLE_PORT: "1521"
+      ORACLE_SERVICE: ${ORACLE_SERVICE:-FREEPDB1}
+      HUB_DB_PASSWORD: ${HUB_DB_PASSWORD:?defina HUB_DB_PASSWORD no .env}
+      CRM_WEBHOOK_SECRET: ${CRM_WEBHOOK_SECRET:?defina CRM_WEBHOOK_SECRET no .env}
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?defina PAYMENTS_WEBHOOK_SECRET no .env}
+    ports:
+      - "${WEBHOOK_RECEIVER_PORT:-8004}:8000"
+    depends_on:
+      oracle:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   oracle-data:
