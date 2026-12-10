@@ -6,6 +6,7 @@ python -m integrations.cli reprocess-dead-letter [--source payments]
 python -m integrations.cli ingest-files
 python -m integrations.cli public-apis
 python -m integrations.cli run-all
+python -m integrations.cli reset --yes
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 from integrations import api_sync, inbox, public_apis, supplier_files
-from integrations.db import connect, fetch_all
+from integrations.db import connect, fetch_all, reset_hub
 from integrations.http import ApiClient, HttpError, RetryableHttpError
 from integrations.runs import track_run
 from integrations.settings import IntegrationSettings
@@ -116,6 +117,16 @@ def cmd_public_apis(conn: Any, settings: IntegrationSettings, _: argparse.Namesp
     return 0
 
 
+def cmd_reset(conn: Any, _: IntegrationSettings, args: argparse.Namespace) -> int:
+    if not args.yes:
+        print("Isto apaga todos os dados do hub (raw, inbox, marcas d'água, quarentena,")
+        print("dead letter e execuções). Rode de novo com --yes para confirmar.")
+        return 1
+    deleted = reset_hub(conn)
+    print(f"Hub zerado: {sum(deleted.values())} linhas apagadas em {len(deleted)} tabelas")
+    return 0
+
+
 def cmd_run_all(conn: Any, settings: IntegrationSettings, args: argparse.Namespace) -> int:
     status = 0
     for step in (cmd_sync, cmd_ingest_files, cmd_process_inbox, cmd_public_apis):
@@ -139,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     reprocess = sub.add_parser("reprocess-dead-letter")
     reprocess.add_argument("--source", choices=["crm", "payments"])
     reprocess.add_argument("--limit", type=int, default=500)
+    sub.add_parser("reset").add_argument("--yes", action="store_true")
     sub.add_parser("ingest-files")
     sub.add_parser("public-apis")
     args = parser.parse_args(argv)
@@ -152,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
         "ingest-files": cmd_ingest_files,
         "public-apis": cmd_public_apis,
         "run-all": cmd_run_all,
+        "reset": cmd_reset,
     }
     settings = IntegrationSettings()
     conn = connect(settings)

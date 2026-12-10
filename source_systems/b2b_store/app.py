@@ -110,6 +110,7 @@ def create_app(
         title="Loja B2B - Distribuidora Exemplo",
         description="Sistema simulado. Dados fictícios.",
         guard=guard,
+        db=db,
     )
     # Rotas /v1 exigem token de cliente válido e respeitam o limite de requisições.
     client_only = [Depends(guard.client)]

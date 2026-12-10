@@ -92,15 +92,22 @@ O Oracle Free limita o banco a 2 threads, 2 GB de RAM e 12 GB de dados
 make install      # .venv e dependências
 make env          # .env com senhas e tokens aleatórios (só uso local)
 make up           # Oracle, SFTP, APIs simuladas e receptor de webhooks
-make seed         # esquemas, packages e histórico (perfil dev: ~1 ano)
-make simulate     # próximo dia de operação (DAYS=7 para uma semana)
+make seed         # zera e recarrega ERP, APIs e SFTP (perfil dev: ~1 ano)
+make reset-hub    # zera o hub (raw, inbox, marcas d'água); pede confirmação
 make integrate    # todas as integrações: APIs, arquivos, inbox e APIs públicas
+make simulate     # próximo dia de operação (DAYS=7 para uma semana)
+make integrate    # de novo: agora só entra o que mudou no dia
 make help         # todos os comandos
 ```
 
 Perfis de volume em [`simulator/config.yaml`](simulator/config.yaml): `test` (31 dias),
 `dev` (1 ano, ~40 mil pedidos no ERP) e `benchmark` (2 anos, ~2,3 milhões de pedidos). A
 mesma seed gera sempre os mesmos dados.
+
+Ao trocar de perfil, rode `make seed` e depois `make reset-hub`. O seed zera as origens
+(ERP, APIs e arquivos do SFTP); o hub guarda marcas d'água do perfil anterior e precisa ser
+zerado à parte. Os testes de integração (`make test-integration`) deixam o banco no perfil
+`test`.
 
 ## Sistemas de origem (Fase 1)
 
@@ -122,7 +129,7 @@ mesma seed gera sempre os mesmos dados.
 | Comando | O que roda |
 |---|---|
 | `make lint` | ruff e mypy estrito |
-| `make test` | 76 testes pytest sem rede, incluindo retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
+| `make test` | 79 testes pytest sem rede, incluindo retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
 | `make test-plsql` | utPLSQL dos packages do ERP |
 | `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`) |
 

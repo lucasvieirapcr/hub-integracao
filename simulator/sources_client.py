@@ -33,6 +33,16 @@ class SourceSystemsClient:
         body: dict[str, Any] = response.json()
         return body
 
+    def reset_all(self) -> int:
+        deleted = 0
+        for base_url in (
+            self.settings.b2b_base_url,
+            self.settings.crm_base_url,
+            self.settings.payments_base_url,
+        ):
+            deleted += int(self._post(base_url, "/admin/reset", {})["deleted_rows"])
+        return deleted
+
     def push_products(self, products: list[dict[str, Any]]) -> None:
         for part in chunks(products):
             self._post(self.settings.b2b_base_url, "/admin/products", {"products": list(part)})
@@ -90,8 +100,11 @@ def seed_source_systems(
     generator: ActivityGenerator,
     progress: Callable[[str], None] = print,
 ) -> dict[str, int]:
-    """Carga histórica das APIs. Eventos do histórico não geram webhook."""
+    """Zera as APIs e carrega o histórico. Eventos do histórico não geram webhook."""
     cfg = master.config
+    # sem isso, dados de outro perfil ou de outra seed ficam nas APIs e o histórico conflita
+    deleted = client.reset_all()
+    progress(f"APIs: dados anteriores apagados ({deleted} linhas)")
     client.push_products(
         [payloads.product_payload(master, p, cfg.history_end) for p in master.products]
     )

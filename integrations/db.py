@@ -80,6 +80,29 @@ def insert_raw(conn: Any, table: str, records: Sequence[RawRecord], batch_id: st
         return int(cursor.rowcount)
 
 
+HUB_TABLES = (
+    *(f"hub_raw.{table}" for table in sorted(RAW_TABLES)),
+    "hub_int.webhook_inbox",
+    "hub_int.entity_state",
+    "hub_int.sync_state",
+    "hub_int.file_log",
+    "hub_int.file_quarantine",
+    "hub_int.dead_letter",
+    "hub_ops.pipeline_runs",
+)
+
+
+def reset_hub(conn: Any) -> dict[str, int]:
+    """Apaga os dados do hub (raw, controle e execuções). Só para o ambiente local."""
+    deleted: dict[str, int] = {}
+    with conn.cursor() as cursor:
+        for table in HUB_TABLES:
+            cursor.execute(f"delete from {table}")  # noqa: S608 (lista fixa acima)
+            deleted[table] = int(cursor.rowcount)
+    conn.commit()
+    return deleted
+
+
 def send_to_dead_letter(
     conn: Any,
     *,
