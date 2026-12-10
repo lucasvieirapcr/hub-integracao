@@ -15,7 +15,7 @@ PROFILE_ARG := $(if $(PROFILE),--profile $(PROFILE),)
 
 .DEFAULT_GOAL := help
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
-        lint format typecheck test test-integration clean-volumes \n        sync ingest-files process-inbox public-apis integrate
+        lint format typecheck test test-integration clean-volumes \n        sync ingest-files process-inbox public-apis integrate reset-hub
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -71,6 +71,9 @@ public-apis: ## Séries do Banco Central e municípios do IBGE (com cache)
 
 integrate: ## Roda todas as integrações em sequência
 	$(PYTHON) -m integrations.cli run-all
+
+reset-hub: ## APAGA os dados do hub (raw, inbox, marcas d'água). Use ao trocar de perfil.
+	@$(BOOTSTRAP_PY) scripts/make_tools.py confirm "Isto apaga todos os dados do hub (hub_raw, hub_int, hub_ops)." && $(PYTHON) -m integrations.cli reset --yes
 
 lint: ## ruff (lint + formatação) e mypy
 	$(PYTHON) -m ruff check .

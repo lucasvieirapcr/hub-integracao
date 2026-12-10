@@ -27,6 +27,21 @@ class Database:
         with self.connect() as conn:
             conn.executescript(schema)
 
+    def reset(self) -> int:
+        """Apaga os dados de todas as tabelas (a estrutura fica). Devolve as linhas apagadas."""
+        with self.connect() as conn:
+            conn.execute("pragma foreign_keys = off")
+            tables = [
+                row["name"]
+                for row in conn.execute(
+                    "select name from sqlite_master where type = 'table' and name not like 'sqlite_%'"
+                )
+            ]
+            deleted = 0
+            for table in tables:
+                deleted += conn.execute(f"delete from {table}").rowcount  # noqa: S608 (nomes do catálogo)
+        return deleted
+
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         """Uma conexão por uso; commit no fim do bloco, rollback se der erro."""

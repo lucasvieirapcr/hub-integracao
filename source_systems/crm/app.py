@@ -195,6 +195,7 @@ def create_app(
         title="CRM - Distribuidora Exemplo",
         description="Sistema simulado. Dados fictícios.",
         guard=guard,
+        db=db,
         dispatcher=dispatcher,
         delivery_interval_seconds=settings.webhook_interval_seconds,
     )

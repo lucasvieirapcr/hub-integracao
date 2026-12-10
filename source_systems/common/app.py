@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from source_systems.common.db import Database
 from source_systems.common.guard import ApiGuard
 from source_systems.common.pagination import InvalidCursorError
 from source_systems.common.webhooks import WebhookDispatcher
@@ -46,6 +47,7 @@ def create_base_app(
     title: str,
     description: str,
     guard: ApiGuard,
+    db: Database | None = None,
     dispatcher: WebhookDispatcher | None = None,
     delivery_interval_seconds: float = 5.0,
 ) -> FastAPI:
@@ -69,6 +71,13 @@ def create_base_app(
     @app.exception_handler(InvalidCursorError)
     async def invalid_cursor(_: Request, error: InvalidCursorError) -> JSONResponse:
         return JSONResponse(status_code=400, content={"detail": str(error)})
+
+    if db is not None:
+
+        @app.post("/admin/reset", tags=["admin"], dependencies=[Depends(guard.admin)])
+        def reset() -> dict[str, int]:
+            """Apaga todos os dados do sistema (usado pelo seed antes de recarregar)."""
+            return {"deleted_rows": db.reset()}
 
     if dispatcher is not None:
         router = APIRouter(

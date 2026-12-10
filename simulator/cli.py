@@ -15,7 +15,7 @@ from simulator.erp_simulation import next_simulation_day, simulate_erp_day
 from simulator.host_settings import HostSettings
 from simulator.master_data import MasterData, build_master_data
 from simulator.settings import load_config
-from simulator.sftp_upload import SftpSettings, upload_file
+from simulator.sftp_upload import SftpSettings, clear_inbox, upload_file
 from simulator.sources_client import SourceSystemsClient, seed_source_systems
 from simulator.supplier_file import build_supplier_file
 
@@ -25,6 +25,15 @@ TARGETS = ("erp", "apis", "sftp")
 def _erp_connection(settings: HostSettings) -> Any:
     return connect(
         settings.erp_db_user, settings.erp_db_password.get_secret_value(), settings.oracle_dsn
+    )
+
+
+def _sftp_settings(settings: HostSettings) -> SftpSettings:
+    return SftpSettings(
+        settings.sftp_host,
+        settings.sftp_port,
+        settings.sftp_user,
+        settings.sftp_password.get_secret_value(),
     )
 
 
@@ -49,13 +58,7 @@ def _send_supplier_file(
             f"SFTP: {supplier.file_name} atrasado de propósito (caos); envie depois com supplier-file --force"
         )
         return
-    sftp = SftpSettings(
-        settings.sftp_host,
-        settings.sftp_port,
-        settings.sftp_user,
-        settings.sftp_password.get_secret_value(),
-    )
-    path = upload_file(sftp, supplier.file_name, supplier.content)
+    path = upload_file(_sftp_settings(settings), supplier.file_name, supplier.content)
     print(f"SFTP: {path} enviado ({supplier.row_count} linhas, {supplier.encoding})")
 
 
@@ -88,6 +91,8 @@ def cmd_seed(args: argparse.Namespace) -> int:
     if "apis" in targets:
         seed_source_systems(SourceSystemsClient(settings), master, generator)
     if "sftp" in targets:
+        removed = clear_inbox(_sftp_settings(settings))
+        print(f"SFTP: {removed} arquivo(s) anteriores apagados da inbox")
         # Arquivo do último dia do histórico, sem caos: o ponto de partida é sempre limpo.
         _send_supplier_file(settings, master, cfg.history_end, ChaosConfig())
     return 0
