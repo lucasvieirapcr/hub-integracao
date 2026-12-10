@@ -39,6 +39,7 @@ alter session set current_schema = erp;
 
 alter session set current_schema = sys;
 prompt == Verificando compilação
+exec dbms_utility.compile_schema(schema => 'ERP', compile_all => false);
 @admin/99_check_compilation.sql
 prompt == Setup concluído
 exit

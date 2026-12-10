@@ -14,7 +14,7 @@ arquitetura, implementação, resultados medidos e documentação para operaçã
 
 | Fase | Conteúdo | Status |
 |---|---|---|
-| 1 | Fundação e sistemas de origem simulados | ✅ concluída (aguardando validação com Docker) |
+| 1 | Fundação e sistemas de origem simulados | ✅ concluída e validada com Docker |
 | 2 | Integrações (APIs, webhooks, SFTP, APIs públicas) | ⏳ |
 | 3 | ELT, PL/SQL e orquestração (Airflow) | ⏳ |
 | 4 | Gargalos e otimização com benchmark | ⏳ |

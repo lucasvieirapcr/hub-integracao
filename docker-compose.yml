@@ -38,7 +38,14 @@ services:
 
   sftp:
     image: atmoz/sftp:alpine
-    command: "${SFTP_USER:-fornecedor}:${SFTP_PASSWORD:?defina SFTP_PASSWORD no .env}:1001:100:inbox"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        chown 1001:100 "/home/${SFTP_USER:-fornecedor}/inbox"
+        exec /entrypoint "$$@"
+      - --
+    command: ["${SFTP_USER:-fornecedor}:${SFTP_PASSWORD:?defina SFTP_PASSWORD no .env}:1001:100:inbox"]
     ports:
       - "${SFTP_PORT:-2222}:22"
     volumes:
