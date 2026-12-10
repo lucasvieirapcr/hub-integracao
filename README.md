@@ -88,26 +88,88 @@ O Oracle Free limita o banco a 2 threads, 2 GB de RAM e 12 GB de dados
 
 ## Como rodar
 
+Primeira vez:
+
 ```bash
 make install      # .venv e dependências
 make env          # .env com senhas e tokens aleatórios (só uso local)
 make up           # Oracle, SFTP, APIs simuladas e receptor de webhooks
-make seed         # zera e recarrega ERP, APIs e SFTP (perfil dev: ~1 ano)
-make reset-hub    # zera o hub (raw, inbox, marcas d'água); pede confirmação
-make integrate    # todas as integrações: APIs, arquivos, inbox e APIs públicas
+make seed         # cria os esquemas, zera e recarrega ERP, APIs e SFTP (~1 ano)
+make reset-hub    # zera o hub (raw, inbox, marcas d'água); pede 'sim'
+make integrate    # APIs, arquivos do SFTP, inbox de webhooks e APIs públicas
+make hub-status   # resumo do que entrou no hub
+```
+
+Depois, no dia a dia:
+
+```bash
 make simulate     # próximo dia de operação (DAYS=7 para uma semana)
-make integrate    # de novo: agora só entra o que mudou no dia
+make integrate    # só entra o que mudou
 make help         # todos os comandos
 ```
 
 Perfis de volume em [`simulator/config.yaml`](simulator/config.yaml): `test` (31 dias),
-`dev` (1 ano, ~40 mil pedidos no ERP) e `benchmark` (2 anos, ~2,3 milhões de pedidos). A
-mesma seed gera sempre os mesmos dados.
+`dev` (1 ano, ~40 mil pedidos no ERP, o padrão) e `benchmark` (2 anos, ~2,3 milhões de
+pedidos). A mesma seed gera sempre os mesmos dados.
 
-Ao trocar de perfil, rode `make seed` e depois `make reset-hub`. O seed zera as origens
-(ERP, APIs e arquivos do SFTP); o hub guarda marcas d'água do perfil anterior e precisa ser
-zerado à parte. Os testes de integração (`make test-integration`) deixam o banco no perfil
-`test`.
+Sempre que rodar `make seed` (ou trocar de perfil com `PROFILE=test`), rode também
+`make reset-hub`. O seed zera as origens, mas o hub guarda as marcas d'água da carga
+anterior e, sem o reset, a carga incremental pula o histórico novo. `make reset-hub YES=1`
+pula a pergunta. Os testes de integração deixam o banco no perfil `test`.
+
+## Testando a Fase 2 passo a passo
+
+Com o ambiente da seção anterior no ar e o hub carregado:
+
+1. Rodar de novo sem mudar nada. Nenhuma linha deve ser gravada (idempotência):
+
+   ```bash
+   make integrate
+   ```
+
+   Todas as linhas saem com `gravadas=0`.
+
+2. Ligar o caos nas APIs e no simulador e simular uma semana:
+
+   ```bash
+   make up CHAOS=demo
+   make simulate CHAOS=demo DAYS=7
+   make integrate
+   ```
+
+   O `CHAOS=demo` usa [`simulator/chaos.demo.yaml`](simulator/chaos.demo.yaml): webhooks
+   duplicados e fora de ordem, entregas que falham, 429 e 503 nas APIs, linhas inválidas,
+   arquivo em cp1252, coluna renomeada e arquivo atrasado. O simulador avisa qual arquivo
+   ficou retido.
+
+3. Mandar o arquivo atrasado (troque pela data que o simulador mostrou) e integrar:
+
+   ```bash
+   make supplier-file DATE=2026-11-05
+   make integrate
+   ```
+
+4. Conferir o resultado:
+
+   ```bash
+   make hub-status
+   ```
+
+   No fim do resumo aparece o gabarito do caos (o que foi injetado, em `data/chaos/`). Os
+   números devem bater com o resto do resumo: duplicados do gabarito = duplicados da inbox,
+   `invalid_row` = linhas em quarentena, `renamed_column` aparece no arquivo do dia,
+   `out_of_order_batch` gera eventos `STALE` (o evento mais antigo não sobrescreve o mais
+   novo), e a dead letter fica vazia.
+
+5. Voltar ao normal (APIs sem caos):
+
+   ```bash
+   make up
+   ```
+
+Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inbox`,
+`make public-apis`. Se algum webhook cair na dead letter,
+`python -m integrations.cli reprocess-dead-letter` tenta de novo depois da correção.
 
 ## Sistemas de origem (Fase 1)
 
@@ -122,7 +184,8 @@ zerado à parte. Os testes de integração (`make test-integration`) deixam o ba
 - **Fornecedor** (SFTP 2222): `inbox/fornecedor_AAAAMMDD.csv` com `;`, vírgula decimal e
   datas `dd/mm/aaaa`. O envio grava com nome temporário e renomeia no fim.
 - **Caos controlado**: [`simulator/chaos.yaml`](simulator/chaos.yaml) liga cada problema
-  separadamente e registra o que foi injetado em `data/chaos/` (gabarito). Começa desligado.
+  separadamente e registra o que foi injetado em `data/chaos/` (gabarito). Começa desligado;
+  `CHAOS=demo` liga tudo.
 
 ## Testes
 

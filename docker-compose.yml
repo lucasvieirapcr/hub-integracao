@@ -70,7 +70,7 @@ services:
       - "8001:8000"
     volumes:
       - b2b-data:/app/db
-      - ./simulator/chaos.yaml:/app/chaos/chaos.yaml:ro
+      - ./${CHAOS_FILE:-simulator/chaos.yaml}:/app/chaos/chaos.yaml:ro
       - ./data/chaos:/app/data/chaos
 
   crm:
@@ -88,7 +88,7 @@ services:
       - "8002:8000"
     volumes:
       - crm-data:/app/db
-      - ./simulator/chaos.yaml:/app/chaos/chaos.yaml:ro
+      - ./${CHAOS_FILE:-simulator/chaos.yaml}:/app/chaos/chaos.yaml:ro
       - ./data/chaos:/app/data/chaos
 
   payments:
@@ -106,7 +106,7 @@ services:
       - "8003:8000"
     volumes:
       - payments-data:/app/db
-      - ./simulator/chaos.yaml:/app/chaos/chaos.yaml:ro
+      - ./${CHAOS_FILE:-simulator/chaos.yaml}:/app/chaos/chaos.yaml:ro
       - ./data/chaos:/app/data/chaos
 
   webhook-receiver:
