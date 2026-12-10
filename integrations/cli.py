@@ -6,6 +6,7 @@ python -m integrations.cli reprocess-dead-letter [--source payments]
 python -m integrations.cli ingest-files
 python -m integrations.cli public-apis
 python -m integrations.cli run-all
+python -m integrations.cli status
 python -m integrations.cli reset --yes
 """
 
@@ -13,8 +14,11 @@ from __future__ import annotations
 
 import argparse
 import io
+import json
 import sys
+from collections import Counter
 from datetime import UTC, date, datetime
+from pathlib import Path
 from typing import Any
 
 from integrations import api_sync, inbox, public_apis, supplier_files
@@ -117,6 +121,93 @@ def cmd_public_apis(conn: Any, settings: IntegrationSettings, _: argparse.Namesp
     return 0
 
 
+STATUS_QUERIES = (
+    (
+        "Camada raw (linhas por tabela)",
+        """
+        select 'b2b_products', count(*) from hub_raw.b2b_products union all
+        select 'b2b_orders', count(*) from hub_raw.b2b_orders union all
+        select 'crm_customers', count(*) from hub_raw.crm_customers union all
+        select 'payments', count(*) from hub_raw.payments union all
+        select 'supplier_prices', count(*) from hub_raw.supplier_prices union all
+        select 'bcb_series', count(*) from hub_raw.bcb_series union all
+        select 'ibge_municipalities', count(*) from hub_raw.ibge_municipalities
+        """,
+    ),
+    (
+        "Inbox de webhooks (status, eventos, duplicados ignorados)",
+        """
+        select source || ' ' || status, count(*) || ' eventos, '
+               || sum(duplicate_count) || ' duplicados'
+          from hub_int.webhook_inbox group by source, status order by 1
+        """,
+    ),
+    (
+        "Arquivos do fornecedor",
+        """
+        select file_name || ' (' || encoding || ', ' || status || ')',
+               rows_loaded || ' carregadas, ' || rows_quarantined || ' em quarentena'
+               || nvl2(detail, ' | ' || detail, '')
+          from hub_int.file_log order by file_name desc fetch first 10 rows only
+        """,
+    ),
+    (
+        "Quarentena (motivos)",
+        "select reason, count(*) from hub_int.file_quarantine group by reason order by 2 desc",
+    ),
+    (
+        "Dead letter (pendentes de reprocessar)",
+        """
+        select source || ' ' || kind, count(*) from hub_int.dead_letter
+         where reprocessed_at is null group by source, kind order by 1
+        """,
+    ),
+    (
+        "Marcas d'água",
+        """
+        select source || '.' || entity, to_char(watermark, 'YYYY-MM-DD HH24:MI:SS')
+          from hub_int.sync_state order by 1
+        """,
+    ),
+    (
+        "Últimas execuções",
+        """
+        select to_char(started_at, 'DD/MM HH24:MI:SS') || ' ' || step || ' ' || status,
+               'lidas=' || rows_read || ' gravadas=' || rows_written
+               || ' rejeitadas=' || rows_rejected
+          from hub_ops.pipeline_runs order by started_at desc fetch first 8 rows only
+        """,
+    ),
+)
+
+
+def chaos_ledger_counts(directory: Path) -> dict[str, int]:
+    counts: Counter[str] = Counter()
+    for path in sorted(directory.glob("*.jsonl")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                entry = json.loads(line)
+                counts[f"{entry['system']}.{entry['kind']}"] += 1
+    return dict(sorted(counts.items()))
+
+
+def cmd_status(conn: Any, _: IntegrationSettings, __: argparse.Namespace) -> int:
+    for title, sql in STATUS_QUERIES:
+        print(f"\n{title}")
+        rows = fetch_all(conn, sql)
+        if not rows:
+            print("  (vazio)")
+        for label, value in rows:
+            print(f"  {label:<45} {value}")
+    print("\nGabarito do caos (data/chaos: o que o simulador injetou)")
+    ledger = chaos_ledger_counts(Path("data/chaos"))
+    if not ledger:
+        print("  (vazio)")
+    for kind, total in ledger.items():
+        print(f"  {kind:<45} {total}")
+    return 0
+
+
 def cmd_reset(conn: Any, _: IntegrationSettings, args: argparse.Namespace) -> int:
     if not args.yes:
         print("Isto apaga todos os dados do hub (raw, inbox, marcas d'água, quarentena,")
@@ -151,6 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     reprocess.add_argument("--source", choices=["crm", "payments"])
     reprocess.add_argument("--limit", type=int, default=500)
     sub.add_parser("reset").add_argument("--yes", action="store_true")
+    sub.add_parser("status")
     sub.add_parser("ingest-files")
     sub.add_parser("public-apis")
     args = parser.parse_args(argv)
@@ -165,6 +257,7 @@ def main(argv: list[str] | None = None) -> int:
         "public-apis": cmd_public_apis,
         "run-all": cmd_run_all,
         "reset": cmd_reset,
+        "status": cmd_status,
     }
     settings = IntegrationSettings()
     conn = connect(settings)

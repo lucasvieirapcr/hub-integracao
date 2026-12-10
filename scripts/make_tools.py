@@ -6,6 +6,7 @@ confirm "texto"   pede confirmação ('sim')
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -24,7 +25,10 @@ def show_help() -> int:
 
 
 def confirm(message: str) -> int:
-    answer = input(f"{message} Digite 'sim' para continuar: ").strip().lower()
+    if os.environ.get("YES") == "1":
+        return 0
+    # o pipe do PowerShell 5.1 manda um BOM antes do texto
+    answer = input(f"{message} Digite 'sim' para continuar: ").strip("\ufeff \r\n\t").lower()
     if answer == "sim":
         return 0
     print("Cancelado.")

@@ -47,15 +47,20 @@ def _send_supplier_file(
 ) -> None:
     supplier = build_supplier_file(master, day, chaos.supplier_file, chaos.seed)
     ledger = ChaosLedger(settings.chaos_ledger_dir, "supplier_file")
+    # O gabarito só registra o que chegou ao SFTP: arquivo retido registra só o atraso,
+    # e o conteúdo dele é registrado quando for enviado (supplier-file --force).
+    withheld = supplier.late and not force
     for injection in supplier.injected:
+        if (injection["kind"] == "late_file") != withheld:
+            continue
         ledger.record(
             injection["kind"],
             file=supplier.file_name,
             **{k: v for k, v in injection.items() if k != "kind"},
         )
-    if supplier.late and not force:
+    if withheld:
         print(
-            f"SFTP: {supplier.file_name} atrasado de propósito (caos); envie depois com supplier-file --force"
+            f"SFTP: {supplier.file_name} atrasado de propósito (caos); envie depois com make supplier-file DATE=AAAA-MM-DD"
         )
         return
     path = upload_file(_sftp_settings(settings), supplier.file_name, supplier.content)
@@ -84,6 +89,10 @@ def cmd_seed(args: argparse.Namespace) -> int:
     generator = ActivityGenerator(master)
     targets = set(args.only or TARGETS)
     print(f"Perfil {cfg.profile_name}: histórico de {cfg.history_start} a {cfg.history_end}")
+    if not args.only and settings.chaos_ledger_dir is not None:
+        # as origens voltam ao zero, então o gabarito do caos também
+        for ledger_file in settings.chaos_ledger_dir.glob("*.jsonl"):
+            ledger_file.unlink()
 
     if "erp" in targets:
         with _erp_connection(settings) as conn:
