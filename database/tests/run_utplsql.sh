@@ -26,6 +26,8 @@ set define off feedback off sqlblanklines on serveroutput on size unlimited line
 @tests/erp/test_pkg_stock.sql
 @tests/erp/test_pkg_order.sql
 
+exec dbms_utility.compile_schema(schema => 'ERP', compile_all => false);
+
 declare
     l_invalid pls_integer;
 begin

@@ -15,7 +15,7 @@ PROFILE_ARG := $(if $(PROFILE),--profile $(PROFILE),)
 
 .DEFAULT_GOAL := help
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
-        lint format typecheck test test-integration clean-volumes
+        lint format typecheck test test-integration clean-volumes \n        sync ingest-files process-inbox public-apis integrate
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -57,17 +57,32 @@ seed: db-setup ## Carga histórica do ERP, das APIs e do SFTP (PROFILE=dev|test|
 simulate: ## Simula os próximos dias de operação (DAYS=1)
 	$(PYTHON) -m simulator.cli $(PROFILE_ARG) simulate --days $(DAYS)
 
+sync: ## Carga incremental das APIs para a raw (SINCE=2026-01-01 para backfill)
+	$(PYTHON) -m integrations.cli sync $(if $(SINCE),--since $(SINCE),)
+
+ingest-files: ## Lê os arquivos novos do fornecedor no SFTP
+	$(PYTHON) -m integrations.cli ingest-files
+
+process-inbox: ## Processa os webhooks pendentes da inbox
+	$(PYTHON) -m integrations.cli process-inbox
+
+public-apis: ## Séries do Banco Central e municípios do IBGE (com cache)
+	$(PYTHON) -m integrations.cli public-apis
+
+integrate: ## Roda todas as integrações em sequência
+	$(PYTHON) -m integrations.cli run-all
+
 lint: ## ruff (lint + formatação) e mypy
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy simulator source_systems scripts
+	$(PYTHON) -m mypy simulator source_systems integrations scripts
 
 format: ## Formata o código com ruff
 	$(PYTHON) -m ruff check --fix .
 	$(PYTHON) -m ruff format .
 
 typecheck: ## Só o mypy
-	$(PYTHON) -m mypy simulator source_systems scripts
+	$(PYTHON) -m mypy simulator source_systems integrations scripts
 
 test: ## Testes unitários (pytest)
 	$(PYTHON) -m pytest

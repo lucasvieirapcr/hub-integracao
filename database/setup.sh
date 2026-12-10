@@ -37,8 +37,19 @@ alter session set current_schema = erp;
 @erp/04_pkg_stock.sql
 @erp/05_pkg_order.sql
 
+prompt == hub_raw, hub_int e hub_ops: integrações
+alter session set current_schema = hub_raw;
+@raw/01_tables.sql
+alter session set current_schema = hub_int;
+@int/01_tables.sql
+alter session set current_schema = hub_ops;
+@ops/01_pipeline_runs.sql
+
 alter session set current_schema = sys;
+@admin/03_grants_hub.sql
+
 prompt == Verificando compilação
+exec dbms_utility.compile_schema(schema => 'ERP', compile_all => false);
 @admin/99_check_compilation.sql
 prompt == Setup concluído
 exit

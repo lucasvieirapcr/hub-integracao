@@ -10,6 +10,9 @@ alternativas consideradas e as consequências (inclusive as ruins).
 | [0003](0003-armazenamento-dos-sistemas-simulados.md) | Cada API simulada guarda seus dados num SQLite próprio | 1 |
 | [0004](0004-ferramentas-python-e-qualidade.md) | venv + pip, ruff, mypy estrito, pytest; sqlfluff só na Fase 3 | 1 |
 | [0005](0005-carga-historica-e-simulacao-diaria.md) | Histórico em massa (array DML) e dia a dia pelos packages | 1 |
+| [0006](0006-webhooks-com-inbox.md) | Webhooks gravados numa inbox no Oracle e processados depois | 2 |
+| [0007](0007-camada-raw-em-json.md) | Camada raw em JSON, uma linha por versão recebida | 2 |
+| [0008](0008-limites-e-cache-das-chamadas-externas.md) | Limite do nosso lado, retry com Retry-After e cache das APIs públicas | 2 |
 
 ## Modelo
 

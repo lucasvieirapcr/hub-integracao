@@ -1,176 +1,139 @@
 # Hub de Integração · Distribuidora Exemplo
 
-> **Projeto educacional e de portfólio.** A "Distribuidora Exemplo" e todos os seus dados são
+> Projeto educacional e de portfólio. A "Distribuidora Exemplo" e todos os seus dados são
 > fictícios; os sistemas de origem são simulados. As únicas fontes externas são APIs
 > públicas, usadas dentro de seus limites.
 
-Camada de integração, automação e estruturação de dados para uma distribuidora de
-medicamentos cujos sistemas não conversam: ERP em Oracle com regras em PL/SQL, loja B2B com
-API REST, CRM e gateway de pagamento que enviam webhooks e um fornecedor legado que manda CSV
-por SFTP. O projeto é apresentado como uma entrega de consultoria: problema, diagnóstico,
-arquitetura, implementação, resultados medidos e documentação para operação.
+Uma distribuidora de medicamentos com sistemas que não conversam: ERP em Oracle com regras em
+PL/SQL, loja B2B com API REST, CRM e gateway de pagamento que mandam webhooks e um fornecedor
+que manda CSV por SFTP. Este projeto é a camada que integra tudo isso, automatiza as rotinas e
+deixa os dados prontos para análise.
 
 ## Andamento
 
 | Fase | Conteúdo | Status |
 |---|---|---|
-| 1 | Fundação e sistemas de origem simulados | ✅ concluída (aguardando validação com Docker) |
-| 2 | Integrações (APIs, webhooks, SFTP, APIs públicas) | ⏳ |
-| 3 | ELT, PL/SQL e orquestração (Airflow) | ⏳ |
-| 4 | Gargalos e otimização com benchmark | ⏳ |
-| 5 | Rotinas analíticas e observabilidade | ⏳ |
-| 6 | Nuvem, base para IA e acabamento | ⏳ |
+| 1 | Fundação e sistemas de origem simulados | concluída |
+| 2 | Integrações: APIs, webhooks, SFTP, APIs públicas | concluída |
+| 3 | ELT, PL/SQL e orquestração (Airflow) | próxima |
+| 4 | Gargalos e otimização com benchmark | - |
+| 5 | Rotinas analíticas e observabilidade | - |
+| 6 | Nuvem, base para IA e acabamento | - |
 
 ## Arquitetura
 
 ```
-Loja B2B (REST)   CRM (webhooks)   Pagamentos (webhooks)   Fornecedor (SFTP/CSV)   APIs públicas
+Loja B2B (REST)   CRM (webhooks)   Pagamentos (webhooks)   Fornecedor (SFTP/CSV)   BCB e IBGE
       │                 │                  │                       │                    │
       ▼                 └──────┬───────────┘                       ▼                    ▼
-[api clients]          [webhook receiver]                    [file ingestion]      [public apis]
+ api_sync.py          webhook_receiver.py ─► inbox.py        supplier_files.py    public_apis.py
+ cursor, 429, retry    HMAC, inbox, dedup, fora de ordem     quarentena           cache
       └─────────────────────────┴───────────────┬───────────────────┴────────────────────┘
                                                 ▼
-                     Oracle: hub_raw ──► hub_stg ──► hub_dw (estrela)
-                                ▲
-                     ERP (erp) ─┘   packages PL/SQL: MERGE, lote, log de erros, auditoria
-                                                ▼
-                     [analytics] fechamento, conciliação, estoque e validade, relatório
-                                                ▼
-                     [ai_ready] camada curada, dicionário, linhagem, vetores
-[airflow] orquestra tudo | [hub_ops/hub_audit] execuções, qualidade, linhagem ──► Prometheus ──► Grafana
+                     Oracle: hub_raw (JSON, uma linha por versão) ──► hub_stg ──► hub_dw
+                     hub_int: inbox, estado, marcas d'água, quarentena, dead letter
+                     hub_ops: pipeline_runs
 ```
 
-Na Fase 1 existem os **sistemas de origem** (a linha de cima e o ERP) e a fundação do banco.
+Fases 1 e 2 prontas: as origens existem e tudo o que elas mandam chega na `hub_raw`. As
+camadas `hub_stg` e `hub_dw`, o Airflow e os painéis vêm nas próximas fases.
+
+## Fase 2: integrações
+
+Tudo em `integrations/`, rodando por `python -m integrations.cli` ou pelo Makefile.
+
+| Origem | Como chega | O que o hub faz |
+|---|---|---|
+| Loja B2B, CRM, pagamentos (API) | `make sync` | Carga incremental por marca d'água (`updated_since`), paginação por cursor, limite de requisições do nosso lado, retry com backoff e `Retry-After`. Backfill com `SINCE=2026-01-01`. |
+| CRM e pagamentos (webhooks) | receptor na porta 8004 | Valida HMAC e janela de 5 min, grava na inbox e responde 200. Duplicado é ignorado pelo `event_id`; evento antigo que chega depois não sobrescreve o mais novo. |
+| Fornecedor (SFTP) | `make ingest-files` | Não relê arquivo já carregado, detecta UTF-8 ou cp1252, aceita coluna renomeada, manda linha inválida para a quarentena com o motivo e carrega o resto. |
+| Banco Central e IBGE | `make public-apis` | Séries do SGS (dólar, Selic, IPCA) e municípios, com cache em disco e chamadas espaçadas. |
+
+Falha depois de todas as tentativas vai para `hub_int.dead_letter`. Cada execução fica em
+`hub_ops.pipeline_runs` com linhas lidas, gravadas e rejeitadas.
+
+Testei ligando o caos do simulador (duplicados, fora de ordem, quedas, arquivo atrasado,
+coluna renomeada, encoding errado, linhas inválidas). O hub ignorou os 6 webhooks
+duplicados que o simulador mandou e pôs na quarentena exatamente as 9 linhas inválidas
+registradas no gabarito, cada uma com o motivo certo. Rodar tudo de novo não mudou nenhuma
+contagem.
+
+As decisões estão nos ADRs [0006](docs/adr/0006-webhooks-com-inbox.md),
+[0007](docs/adr/0007-camada-raw-em-json.md) e
+[0008](docs/adr/0008-limites-e-cache-das-chamadas-externas.md).
 
 ## Mapa vaga × projeto
 
-| Requisito da vaga (Analista de Automação de Dados) | Onde aparece | Status |
+| Requisito (Analista de Automação de Dados) | Onde aparece | Fase |
 |---|---|---|
-| Rotinas de automação, pipelines e integrações entre sistemas e APIs | `source_systems/` (APIs com paginação, 429, webhooks HMAC, outbox); `integrations/` e `dags/` | Fase 1 ✅ origens · Fase 2 e 3 |
-| ETL/ELT eficiente | Camadas `hub_raw` → `hub_stg` → `hub_dw`, incrementais e reprocessáveis | Fase 3 |
-| Consultas e rotinas em bancos relacionais | `database/erp/` (packages de preço, estoque FEFO e pedidos) | Fase 1 ✅ |
-| Identificar gargalos e propor soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | Fase 4 |
-| Modernização da arquitetura e suporte a IA | `ai_ready/`, dicionário de dados, linhagem, `VECTOR` | Fase 6 |
-| Python para dados, automações e APIs | `simulator/` (gerador determinístico, carga em massa), FastAPI | Fase 1 ✅ |
-| SQL e PL/SQL | Packages, `MERGE`, `FOR UPDATE`, transação autônoma, testes utPLSQL | Fase 1 ✅ · `BULK COLLECT`/`FORALL` na Fase 3 |
-| Cloud | Oracle Cloud Free Tier | Fase 6 |
-| Orquestradores | Apache Airflow + ADR comparando Prefect e cron | Fase 3 |
-| Git e código limpo | GitHub Actions (ruff, mypy, pytest, build), ADRs, Conventional Commits | Fase 1 ✅ |
+| Automação, pipelines e integração entre sistemas e APIs | `integrations/`, `source_systems/` | 1 e 2 |
+| ETL/ELT eficiente | carga incremental e idempotente na raw; `stg` e `dw` na Fase 3 | 2, 3 |
+| Consultas e rotinas em bancos relacionais | `database/` (packages do ERP, `MERGE`, inbox com `SKIP LOCKED`) | 1, 2 |
+| Gargalos e soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | 4 |
+| Modernização e suporte a IA | `ai_ready/`, dicionário, linhagem, `VECTOR` | 6 |
+| Python para dados, automações e APIs | `simulator/`, `integrations/`, FastAPI | 1, 2 |
+| SQL e PL/SQL | packages, `MERGE`, transação autônoma, utPLSQL | 1, 3 |
+| Cloud | Oracle Cloud Free Tier | 6 |
+| Orquestradores | Airflow, com ADR comparando Prefect e cron | 3 |
+| Git e código limpo | GitHub Actions (ruff, mypy, pytest, build), ADRs, PRs | 1 em diante |
 
 ## Requisitos
 
-| Item | Mínimo | Observação |
-|---|---|---|
-| Docker Desktop | 4.x com **WSL2** (Windows) | No Windows: `wsl --install --no-distribution` como administrador e reiniciar |
-| Memória para o Docker | **8 GB** | Fase 1 usa ~3,5 GB (Oracle 2,5 a 3 GB + APIs ~300 MB + SFTP). Airflow (Fase 3) soma ~3 a 4 GB |
-| Disco | ~10 GB livres | Imagem do Oracle ~2,2 GB + volume de dados |
-| Python | 3.12 | |
-| GNU Make | 4.x | No Windows: `winget install ezwinports.make` |
+- Docker Desktop com WSL2 (Windows) e 8 GB de memória para o Docker. O Oracle usa de 2,5 a 3 GB.
+- Uns 10 GB de disco livre.
+- Python 3.12 e GNU Make (`winget install ezwinports.make` no Windows).
 
-O Oracle Free limita o banco a 2 threads de CPU, 2 GB de RAM e 12 GB de dados (ver
-[ADR 0001](docs/adr/0001-imagem-oracle.md)). Para limitar a VM do Docker no Windows, crie
-`%USERPROFILE%\.wslconfig`:
-
-```ini
-[wsl2]
-memory=8GB
-swap=4GB
-```
+O Oracle Free limita o banco a 2 threads, 2 GB de RAM e 12 GB de dados
+([ADR 0001](docs/adr/0001-imagem-oracle.md)).
 
 ## Como rodar
 
 ```bash
-make install      # cria .venv e instala dependências
-make env          # cria o .env com senhas e tokens aleatórios (só para uso local)
-make up           # sobe Oracle, SFTP e APIs (primeira vez: alguns minutos)
-make seed         # cria esquemas e packages e carrega o histórico (perfil dev: ~1 ano)
-make simulate     # simula o próximo dia de operação (DAYS=7 para uma semana)
-make test-plsql   # instala o utPLSQL e roda os testes do PL/SQL
+make install      # .venv e dependências
+make env          # .env com senhas e tokens aleatórios (só uso local)
+make up           # Oracle, SFTP, APIs simuladas e receptor de webhooks
+make seed         # esquemas, packages e histórico (perfil dev: ~1 ano)
+make simulate     # próximo dia de operação (DAYS=7 para uma semana)
+make integrate    # todas as integrações: APIs, arquivos, inbox e APIs públicas
 make help         # todos os comandos
 ```
 
-Perfis de volume (`PROFILE=` ou `SIM_PROFILE` no `.env`), definidos em
-[`simulator/config.yaml`](simulator/config.yaml):
-
-| Perfil | Histórico | Pedidos ERP | Pedidos B2B | Uso |
-|---|---|---|---|---|
-| `test` | 31 dias | 370 | 137 | testes automatizados |
-| `dev` | 1 ano | 40,2 mil (161 mil itens) | 12,6 mil | dia a dia |
-| `benchmark` | 2 anos | ~2,3 milhões (~9 milhões de itens) | ~635 mil | Fase 4 |
-
-Os pedidos do ERP incluem os pedidos B2B pagos, que são replicados no ERP para faturamento.
-
-Tudo é determinístico: mesma seed e mesmo perfil geram exatamente os mesmos dados.
+Perfis de volume em [`simulator/config.yaml`](simulator/config.yaml): `test` (31 dias),
+`dev` (1 ano, ~40 mil pedidos no ERP) e `benchmark` (2 anos, ~2,3 milhões de pedidos). A
+mesma seed gera sempre os mesmos dados.
 
 ## Sistemas de origem (Fase 1)
 
-### ERP em Oracle (esquema `erp`)
-
-Clientes, produtos com lote e validade, estoque por CD e lote, pedidos, itens, reservas por
-lote e notas fiscais. As regras ficam em packages PL/SQL:
-
-| Package | Responsabilidade |
-|---|---|
-| `pkg_pricing` | preço por tabela comercial e vigência (reajuste anual em abril) |
-| `pkg_stock` | entrada, **reserva FEFO** com `SELECT ... FOR UPDATE`, liberação e baixa |
-| `pkg_order` | ciclo `OPEN → CONFIRMED → INVOICED` (ou `CANCELLED`), nota fiscal por lote |
-| `pkg_admin` | uso exclusivo do simulador: recarga determinística |
-| `hub_audit.pkg_error_log` | log de erros em **transação autônoma** |
-
-Explicação de cada conceito em [docs/conceitos-oracle.md](docs/conceitos-oracle.md).
-
-### APIs simuladas (FastAPI)
-
-| Sistema | Porta | Rotas | Comportamento |
-|---|---|---|---|
-| Loja B2B | 8001 | `GET /v1/products`, `/v1/orders`, `/v1/orders/{id}` | Bearer token, paginação por cursor, `updated_since`, **429 + Retry-After** |
-| CRM | 8002 | `GET /v1/customers`, `/v1/customers/{code}` | webhooks `customer.created/updated` com HMAC, outbox e retry |
-| Pagamentos | 8003 | `GET /v1/payments`, `/v1/payments/{id}` | webhooks `payment.approved/declined/refunded` com HMAC |
-
-Documentação interativa em `http://localhost:800X/docs`. Exemplo:
-
-```bash
-curl -H "Authorization: Bearer $B2B_API_TOKEN" "http://localhost:8001/v1/orders?limit=2"
-# {"data": [...], "next_cursor": "eyJ1Ijoi..."}  -> repita com ?cursor=... até vir null
-```
-
-Webhooks são assinados com `X-Signature: t=<timestamp>,v1=<HMAC-SHA256("<t>.<corpo>")>`.
-Enquanto o receptor não existe (Fase 2), os eventos aguardam na outbox de cada sistema.
-
-### Fornecedor legado (SFTP, porta 2222)
-
-Arquivo diário `inbox/fornecedor_AAAAMMDD.csv`: separador `;`, vírgula decimal, datas
-`dd/mm/aaaa`, CRLF. O envio grava com nome temporário e renomeia no fim, então quem lê nunca
-pega um arquivo pela metade.
-
-### Caos controlado
-
-[`simulator/chaos.yaml`](simulator/chaos.yaml) liga, item a item, lentidão e queda das APIs,
-eventos duplicados e fora de ordem, arquivo atrasado, coluna renomeada, encoding errado,
-linhas inválidas e pedido pago que não chega ao ERP. Tudo começa **desligado**. Cada problema
-injetado é registrado em `data/chaos/<sistema>.jsonl` para avaliar a detecção na Fase 5.
+- **ERP** (esquema `erp`): clientes, produtos com lote e validade, estoque por CD, pedidos e
+  notas. Regras em packages: preço por tabela e vigência (`pkg_pricing`), reserva FEFO com
+  `SELECT ... FOR UPDATE` (`pkg_stock`), ciclo do pedido e nota por lote (`pkg_order`). Erros
+  vão para `hub_audit.error_log` em transação autônoma. Conceitos em
+  [docs/conceitos-oracle.md](docs/conceitos-oracle.md).
+- **Loja B2B** (8001), **CRM** (8002) e **Pagamentos** (8003): FastAPI com token, paginação
+  por cursor, 429 com `Retry-After` e webhooks assinados (`X-Signature: t=...,v1=HMAC`). Docs
+  em `http://127.0.0.1:800X/docs`.
+- **Fornecedor** (SFTP 2222): `inbox/fornecedor_AAAAMMDD.csv` com `;`, vírgula decimal e
+  datas `dd/mm/aaaa`. O envio grava com nome temporário e renomeia no fim.
+- **Caos controlado**: [`simulator/chaos.yaml`](simulator/chaos.yaml) liga cada problema
+  separadamente e registra o que foi injetado em `data/chaos/` (gabarito). Começa desligado.
 
 ## Testes
 
 | Comando | O que roda |
 |---|---|
-| `make lint` | ruff (lint e formatação) e mypy estrito |
-| `make test` | 41 testes pytest: determinismo, paginação, 429, idempotência, HMAC, retry, caos |
-| `make test-plsql` | utPLSQL: FEFO, validade mínima, reserva sem sobra parcial, preço por vigência, ciclo do pedido, log de erros |
-| `make test-integration` | contra os containers: seed e simulação idempotentes, regras no banco, APIs, SFTP (**zera o ERP** para o perfil `test`) |
+| `make lint` | ruff e mypy estrito |
+| `make test` | 76 testes pytest sem rede, incluindo retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
+| `make test-plsql` | utPLSQL dos packages do ERP |
+| `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`) |
 
 ## Estrutura
 
 ```
-simulator/         geração determinística, carga do ERP, simulação diária, caos, CLI
-source_systems/    APIs FastAPI (b2b_store, crm, payments) e peças comuns
-database/          setup.sh, usuários, ERP (tabelas e packages), log de erros, testes utPLSQL
-scripts/           .env local, download do utPLSQL, apoio ao Makefile
+simulator/         dados sintéticos, carga do ERP, simulação diária, caos
+source_systems/    APIs simuladas (b2b_store, crm, payments)
+integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, CLI
+database/          usuários, ERP, raw/int/ops, log de erros, testes utPLSQL
+scripts/           .env local, utPLSQL, apoio ao Makefile
 tests/             unit/ e integration/
-docs/              adr/, conceitos-oracle.md
+docs/adr/          decisões de arquitetura
 ```
-
-## Decisões de arquitetura
-
-Ver [docs/adr/](docs/adr/README.md): imagem do Oracle, nomes dos esquemas, armazenamento das
-APIs simuladas, ferramentas de qualidade e estratégia de carga do ERP.

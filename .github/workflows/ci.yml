@@ -34,10 +34,10 @@ jobs:
         run: ruff format --check .
 
       - name: Mypy
-        run: mypy simulator source_systems scripts
+        run: mypy simulator source_systems integrations scripts
 
       - name: Pytest
-        run: pytest --cov=simulator --cov=source_systems --cov-report=term-missing
+        run: pytest --cov=simulator --cov=source_systems --cov=integrations --cov-report=term-missing
 
   containers:
     name: Compose e imagem das APIs
@@ -57,7 +57,7 @@ jobs:
         run: docker compose config --quiet
 
       - name: Construir imagem das APIs simuladas
-        run: docker compose build b2b-store
+        run: docker compose build b2b-store webhook-receiver
 
       - name: Verificar finais de linha dos scripts do banco (LF)
         run: |
