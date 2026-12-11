@@ -23,7 +23,7 @@ export CHAOS_CONFIG_PATH := $(CHAOS_FILE)
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
         lint format typecheck test test-integration clean-volumes \
         sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub \
-        elt dq
+        elt dq airflow-up airflow-down airflow-password test-dags
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -58,6 +58,19 @@ utplsql: ## Baixa (com verificação SHA-256) e instala o utPLSQL no Oracle
 
 test-plsql: utplsql ## Roda os testes utPLSQL (ERP e cargas do hub)
 	$(COMPOSE) exec -T oracle bash /opt/hub/database/tests/run_utplsql.sh
+
+airflow-up: ## Sobe o Airflow (perfil airflow) em http://localhost:8080
+	$(COMPOSE) --profile airflow up -d --build --wait --wait-timeout 600
+
+airflow-down: ## Para só os containers do Airflow
+	$(COMPOSE) --profile airflow stop airflow-apiserver airflow-scheduler airflow-dag-processor airflow-postgres
+
+test-dags: ## Carrega as DAGs na imagem do Airflow e confere a estrutura
+	$(COMPOSE) --profile airflow build airflow-scheduler
+	$(COMPOSE) --profile airflow run --rm --no-deps -v ./tests:/opt/hub/tests:ro -v ./dags:/opt/hub/dags:ro -e AIRFLOW__DATABASE__SQL_ALCHEMY_CONN=sqlite:////tmp/airflow.db airflow-scheduler python -m pytest -p no:cacheprovider /opt/hub/tests/dags -q
+
+airflow-password: ## Senha do usuário admin do Airflow (gerada na primeira subida)
+	$(COMPOSE) --profile airflow exec -T airflow-apiserver cat /opt/airflow/auth/passwords.json
 
 seed: db-setup ## Carga histórica do ERP, das APIs e do SFTP (PROFILE=dev|test|benchmark)
 	$(PYTHON) -m simulator.cli $(PROFILE_ARG) seed

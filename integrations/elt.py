@@ -54,6 +54,15 @@ class Step:
         return f"{self.layer}.{self.name}"
 
 
+# O que cada etapa do dw precisa ter carregado antes (chaves estrangeiras). O Airflow usa
+# isto para rodar em paralelo o que não depende de nada.
+DW_UPSTREAM: dict[str, tuple[str, ...]] = {
+    "dim_lot": ("dim_product",),
+    "fct_orders": ("dim_date", "dim_customer", "dim_product"),
+    "fct_payments": ("dim_date",),
+    "fct_inventory_daily": ("dim_date", "dim_lot"),
+}
+
 STEPS = tuple(Step("stg", name) for name in STG_STEPS) + tuple(
     Step("dw", name) for name in DW_STEPS
 )

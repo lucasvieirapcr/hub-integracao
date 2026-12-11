@@ -15,7 +15,7 @@ deixa os dados prontos para análise.
 |---|---|---|
 | 1 | Fundação e sistemas de origem simulados | concluída |
 | 2 | Integrações: APIs, webhooks, SFTP, APIs públicas | concluída |
-| 3 | ELT, PL/SQL e orquestração (Airflow) | em andamento (ELT pronto, Airflow a seguir) |
+| 3 | ELT, PL/SQL e orquestração (Airflow) | concluída |
 | 4 | Gargalos e otimização com benchmark | - |
 | 5 | Rotinas analíticas e observabilidade | - |
 | 6 | Nuvem, base para IA e acabamento | - |
@@ -35,8 +35,8 @@ Loja B2B (REST)   CRM (webhooks)   Pagamentos (webhooks)   Fornecedor (SFTP/CSV)
                      hub_ops: pipeline_runs
 ```
 
-As origens mandam tudo para a `hub_raw`, e os packages PL/SQL levam os dados para a
-`hub_stg` e o `hub_dw`. O Airflow e os painéis vêm a seguir.
+As origens mandam tudo para a `hub_raw`, os packages PL/SQL levam os dados para a `hub_stg`
+e o `hub_dw`, e o Airflow agenda e acompanha tudo. Os painéis vêm na Fase 5.
 
 ## Fase 2: integrações
 
@@ -80,15 +80,35 @@ e 1.153 clientes, em cerca de 16 segundos. Rodar de novo grava zero linhas em to
 etapas. Backfill de um intervalo: `make elt FROM=2026-11-01 TO=2026-11-03` (não mexe na
 marca d'água).
 
+A primeira execução pelo Airflow achou um bug: a marca d'água por `updated_at` perdeu 17
+pedidos cujo horário era anterior ao de faturamentos já lidos. A regra crítica de qualidade
+barrou a execução, e a carga passou a usar o `ORA_ROWSCN` (o SCN do commit), que só cresce
+([ADR 0015](docs/adr/0015-marca-dagua-por-ora-rowscn.md)), com um teste que reproduz o caso.
+
 Decisões nos ADRs [0009](docs/adr/0009-modelo-do-dw-e-scd2-no-cliente.md) a
-[0012](docs/adr/0012-linhagem-e-qualidade-no-banco.md). Os conceitos de PL/SQL usados estão em
+[0012](docs/adr/0012-linhagem-e-qualidade-no-banco.md) e 0015. Os conceitos de PL/SQL usados estão em
 [`docs/conceitos-oracle.md`](docs/conceitos-oracle.md).
+
+### Orquestração com Airflow
+
+`make airflow-up` sobe o Airflow 3 (perfil `airflow` do compose) em http://localhost:8080.
+Usuário `admin`; a senha sai em `make airflow-password`.
+
+| DAG | Quando | O que faz |
+|---|---|---|
+| `hub_integracao_diaria` | todo dia às 6h | Ingestão em paralelo (uma tarefa por API, SFTP, inbox, BCB, IBGE) → stg em paralelo → dw respeitando dimensões antes dos fatos → regras de qualidade. |
+| `hub_reprocessamento_elt` | manual, com `date_from` e `date_to` | Refaz stg e dw do intervalo sem mexer nas marcas d'água. |
+
+As tarefas só chamam `integrations/orchestration.py`; a mesma lógica roda pela CLI sem o
+Airflow. Novas tentativas com espera crescente, pools para limitar o uso do Oracle e das
+APIs, e regra crítica de qualidade reprovada falha a execução. Decisões nos ADRs
+[0013](docs/adr/0013-airflow-local.md) e [0014](docs/adr/0014-airflow-prefect-cron.md).
 
 ## Mapa vaga × projeto
 
 | Requisito (Analista de Automação de Dados) | Onde aparece | Fase |
 |---|---|---|
-| Automação, pipelines e integração entre sistemas e APIs | `integrations/`, `source_systems/` | 1 e 2 |
+| Automação, pipelines e integração entre sistemas e APIs | `integrations/`, `source_systems/`, `dags/` | 1 a 3 |
 | ETL/ELT eficiente | carga incremental e idempotente na raw, na `stg` e no `dw` | 2, 3 |
 | Consultas e rotinas em bancos relacionais | `database/` (packages do ERP, `MERGE`, inbox com `SKIP LOCKED`) | 1, 2 |
 | Gargalos e soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | 4 |
@@ -96,13 +116,13 @@ Decisões nos ADRs [0009](docs/adr/0009-modelo-do-dw-e-scd2-no-cliente.md) a
 | Python para dados, automações e APIs | `simulator/`, `integrations/`, FastAPI | 1, 2 |
 | SQL e PL/SQL | packages, `MERGE`, `BULK COLLECT`/`FORALL`, SCD 2, transação autônoma, utPLSQL | 1, 3 |
 | Cloud | Oracle Cloud Free Tier | 6 |
-| Orquestradores | Airflow, com ADR comparando Prefect e cron | 3 |
+| Orquestradores | Airflow 3 (`dags/`), com ADR comparando Prefect e cron | 3 |
 | Git e código limpo | GitHub Actions (ruff, mypy, pytest, build), ADRs, PRs | 1 em diante |
 
 ## Requisitos
 
 - Docker Desktop com WSL2 (Windows) e 8 GB de memória para o Docker. O Oracle usa de 2,5 a 3 GB.
-- Uns 10 GB de disco livre.
+- Uns 10 GB de disco livre (mais uns 3 GB para a imagem do Airflow). O Airflow soma perto de 1,5 GB de memória e só sobe com `make airflow-up`.
 - Python 3.12 e GNU Make (`winget install ezwinports.make` no Windows).
 
 O Oracle Free limita o banco a 2 threads, 2 GB de RAM e 12 GB de dados
@@ -129,6 +149,7 @@ Depois, no dia a dia:
 make simulate     # próximo dia de operação (DAYS=7 para uma semana)
 make integrate    # só entra o que mudou
 make elt          # idem para stg e dw
+make airflow-up   # opcional: Airflow em http://localhost:8080 rodando tudo isso
 make help         # todos os comandos
 ```
 
@@ -217,7 +238,8 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 |---|---|
 | `make lint` | ruff e mypy estrito |
 | `make test` | 86 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
-| `make test-plsql` | utPLSQL dos packages do ERP e das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, linhagem, qualidade) |
+| `make test-dags` | carrega as DAGs na imagem do Airflow e confere dependências, pools e novas tentativas |
+| `make test-plsql` | utPLSQL dos packages do ERP e das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, pedido com data atrasada, linhagem, qualidade) |
 | `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`) |
 
 ## Estrutura
@@ -225,7 +247,9 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 ```
 simulator/         dados sintéticos, carga do ERP, simulação diária, caos
 source_systems/    APIs simuladas (b2b_store, crm, payments)
-integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, CLI
+integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, ELT, CLI
+dags/              DAGs do Airflow
+orchestration/     imagem do Airflow com o pacote do hub
 database/          usuários, ERP, raw/int/stg/dw/ops, log de erros, linhagem, testes utPLSQL
 scripts/           .env local, utPLSQL, apoio ao Makefile
 tests/             unit/ e integration/

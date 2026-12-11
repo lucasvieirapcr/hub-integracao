@@ -29,6 +29,12 @@ create or replace package test_elt authid definer as
     --%test(Backfill reprocessa o intervalo sem mexer na marca d'água)
     procedure backfill_keeps_watermark;
 
+    --%test(Pedido do ERP com updated_at anterior à marca d'água entra mesmo assim)
+    procedure erp_order_with_old_timestamp_is_loaded;
+
+    --%test(Backfill de dias passados não grava foto do estoque com o saldo de hoje)
+    procedure backfill_skips_past_inventory_snapshot;
+
     --%test(Linhagem registra lote de origem e quantidade gravada)
     procedure lineage_is_recorded;
 
@@ -42,6 +48,8 @@ create or replace package body test_elt as
     g_read     number;
     g_written  number;
     g_rejected number;
+
+    type t_late_order is record (price_table number, warehouse number, customer number, order_id number);
 
     -- 16 caracteres: cabe nas chaves com prefixo (pay_ut_, B2B-UT-, ut-).
     function new_id return varchar2 is
@@ -102,8 +110,10 @@ create or replace package body test_elt as
     begin
         hub_stg.pkg_load_stg.load_customers(p_run_id, p_commit => false,
             x_read => g_read, x_written => g_written, x_rejected => g_rejected);
-        hub_dw.pkg_load_dw.load_dim_customer(p_run_id, p_commit => false,
-            x_read => g_read, x_written => g_written, x_rejected => g_rejected);
+        -- O teste não confirma nada, e o ORA_ROWSCN só muda no commit: a segunda carga
+        -- não enxergaria a mudança pela marca d'água. Por isso a dimensão lê tudo (backfill).
+        hub_dw.pkg_load_dw.load_dim_customer(p_run_id, date '1900-01-01', trunc(sysdate) + 1,
+            p_commit => false, x_read => g_read, x_written => g_written, x_rejected => g_rejected);
     end load_customers_to_dw;
 
     -- Cliente do ERP com data de alteração antiga, para a mudança vir do CRM.
@@ -269,11 +279,12 @@ create or replace package body test_elt as
                 l_t1 + interval '2' day, l_now)
         returning order_id into l_order;
 
-        hub_stg.pkg_load_stg.load_orders(l_run, p_commit => false,
+        -- backfill pelo dia do pedido: sem commit, o pedido não ganha SCN novo (ADR 0015)
+        hub_stg.pkg_load_stg.load_orders(l_run, trunc(l_t1) + 2, trunc(l_t1) + 2, p_commit => false,
             x_read => g_read, x_written => g_written, x_rejected => g_rejected);
         hub_dw.pkg_load_dw.load_dim_date(l_run, p_commit => false,
             x_read => g_read, x_written => g_written, x_rejected => g_rejected);
-        hub_dw.pkg_load_dw.load_fct_orders(l_run, p_commit => false,
+        hub_dw.pkg_load_dw.load_fct_orders(l_run, trunc(l_t1) + 2, trunc(l_t1) + 2, p_commit => false,
             x_read => g_read, x_written => g_written, x_rejected => g_rejected);
 
         select c.segment into l_segment
@@ -284,20 +295,83 @@ create or replace package body test_elt as
     end order_uses_customer_version_at_order_time;
 
     procedure backfill_keeps_watermark is
-        l_before timestamp;
-        l_after  timestamp;
+        l_before number;
+        l_after  number;
         l_day    date := trunc(sysdate) - 3;
     begin
-        select max(last_changed_at) into l_before
+        select max(last_scn) into l_before
           from hub_stg.load_watermarks where source_name = 'erp.orders';
 
         hub_stg.pkg_load_stg.load_orders('ut-' || new_id, l_day, l_day, p_commit => false,
             x_read => g_read, x_written => g_written, x_rejected => g_rejected);
 
-        select max(last_changed_at) into l_after
+        select max(last_scn) into l_after
           from hub_stg.load_watermarks where source_name = 'erp.orders';
         ut.expect(l_after).to_equal(l_before, a_nulls_are_equal => true);
     end backfill_keeps_watermark;
+
+    -- O ORA_ROWSCN só existe depois do commit, e o utPLSQL desfaz o teste no fim. Por isso o
+    -- pedido "atrasado" é gravado e apagado em transações autônomas, que confirmam sozinhas.
+    function commit_late_order return t_late_order is
+        pragma autonomous_transaction;
+        l_ids t_late_order;
+    begin
+        l_ids.price_table := erp.test_fixtures.new_price_table;
+        l_ids.warehouse := erp.test_fixtures.new_warehouse;
+        l_ids.customer := erp.test_fixtures.new_customer(l_ids.price_table, l_ids.warehouse);
+        insert into erp.orders (customer_id, warehouse_id, channel, order_date, status,
+                                total_amount, created_at, updated_at)
+        values (l_ids.customer, l_ids.warehouse, 'PHONE', date '2000-01-01', 'OPEN', 0,
+                timestamp '2000-01-01 10:00:00', timestamp '2000-01-01 10:00:00')
+        returning order_id into l_ids.order_id;
+        commit;
+        return l_ids;
+    end commit_late_order;
+
+    procedure delete_late_order(p_ids in t_late_order) is
+        pragma autonomous_transaction;
+    begin
+        delete from erp.orders where order_id = p_ids.order_id;
+        delete from erp.customers where customer_id = p_ids.customer;
+        delete from erp.warehouses where warehouse_id = p_ids.warehouse;
+        delete from erp.price_tables where price_table_id = p_ids.price_table;
+        commit;
+    end delete_late_order;
+
+    procedure erp_order_with_old_timestamp_is_loaded is
+        l_ids   t_late_order;
+        l_count number;
+    begin
+        -- primeira carga: a marca d'água fica no ponto atual
+        hub_stg.pkg_load_stg.load_orders('ut-' || new_id, p_commit => false,
+            x_read => g_read, x_written => g_written, x_rejected => g_rejected);
+
+        -- pedido confirmado depois, mas com a data gravada pela aplicação no passado
+        l_ids := commit_late_order;
+        begin
+            hub_stg.pkg_load_stg.load_orders('ut-' || new_id, p_commit => false,
+                x_read => g_read, x_written => g_written, x_rejected => g_rejected);
+            select count(*) into l_count from hub_stg.stg_orders where order_id = l_ids.order_id;
+        exception
+            when others then
+                delete_late_order(l_ids);
+                raise;
+        end;
+        delete_late_order(l_ids);
+        ut.expect(l_count).to_equal(1);
+    end erp_order_with_old_timestamp_is_loaded;
+
+    procedure backfill_skips_past_inventory_snapshot is
+        l_count number;
+    begin
+        hub_dw.pkg_load_dw.load_fct_inventory_daily('ut-' || new_id, date '2000-01-01',
+            date '2000-01-02', p_commit => false,
+            x_read => g_read, x_written => g_written, x_rejected => g_rejected);
+        ut.expect(g_written).to_equal(0);
+        select count(*) into l_count
+          from hub_dw.fct_inventory_daily where snapshot_date_key = 20000102;
+        ut.expect(l_count).to_equal(0);
+    end backfill_skips_past_inventory_snapshot;
 
     procedure lineage_is_recorded is
         l_id    varchar2(40) := 'pay_ut_' || new_id;

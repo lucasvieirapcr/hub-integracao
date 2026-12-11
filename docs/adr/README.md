@@ -17,6 +17,9 @@ alternativas consideradas e as consequências (inclusive as ruins).
 | [0010](0010-transformacoes-em-plsql.md) | Transformações em PL/SQL dentro do banco; Python só orquestra | 3 |
 | [0011](0011-rejeicao-por-linha-com-save-exceptions.md) | Rejeição por linha com `FORALL ... SAVE EXCEPTIONS` | 3 |
 | [0012](0012-linhagem-e-qualidade-no-banco.md) | Linhagem e regras de qualidade gravadas no banco | 3 |
+| [0013](0013-airflow-local.md) | Airflow 3 local com `LocalExecutor`, num perfil separado do compose | 3 |
+| [0014](0014-airflow-prefect-cron.md) | Airflow em vez de Prefect ou cron | 3 |
+| [0015](0015-marca-dagua-por-ora-rowscn.md) | Marca d'água do ERP e do dw pelo `ORA_ROWSCN` | 3 |
 
 ## Modelo
 

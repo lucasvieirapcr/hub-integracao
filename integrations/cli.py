@@ -32,27 +32,8 @@ from integrations.settings import IntegrationSettings
 PIPELINE = "integrations"
 
 
-def _client_for(settings: IntegrationSettings, source: str) -> ApiClient:
-    base_url, token, per_minute = {
-        "b2b_store": (
-            settings.b2b_base_url,
-            settings.b2b_api_token,
-            settings.b2b_rate_limit_per_minute,
-        ),
-        "crm": (settings.crm_base_url, settings.crm_api_token, settings.crm_rate_limit_per_minute),
-        "payments": (
-            settings.payments_base_url,
-            settings.payments_api_token,
-            settings.payments_rate_limit_per_minute,
-        ),
-    }[source]
-    # fica um pouco abaixo do limite da origem para sobrar folga
-    return ApiClient(
-        base_url,
-        token=token.get_secret_value(),
-        per_minute=max(1, int(per_minute * 0.9)),
-        max_attempts=settings.http_max_attempts,
-    )
+# nome antigo, usado nos testes de integração
+_client_for = api_sync.client_for
 
 
 def cmd_sync(conn: Any, settings: IntegrationSettings, args: argparse.Namespace) -> int:
@@ -61,7 +42,7 @@ def cmd_sync(conn: Any, settings: IntegrationSettings, args: argparse.Namespace)
     for target in api_sync.TARGETS:
         if args.only and target.name not in args.only:
             continue
-        with _client_for(settings, target.source) as client:
+        with api_sync.client_for(settings, target.source) as client:
             try:
                 with track_run(conn, PIPELINE, f"sync.{target.name}") as run:
                     api_sync.sync_target(

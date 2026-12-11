@@ -155,3 +155,15 @@ Cada bloco de 1000 linhas é confirmado junto com a marca d'água. Se a carga ca
 O utPLSQL abre um savepoint antes de cada teste e volta para ele no fim. Se a carga desse
 commit, os dados do teste ficariam no banco. Com `p_commit => false` a carga não confirma
 nada e o teste não deixa rastro.
+
+### `ORA_ROWSCN`
+Pseudocoluna com o SCN (*system change number*, o relógio interno do banco) da transação que
+confirmou a linha. Ao contrário de um `updated_at` gravado pela aplicação, ele só cresce na
+ordem dos `commit`s, então serve de marca d'água sem perder linha (ADR 0015). Sem
+`ROWDEPENDENCIES` na tabela, o valor é do bloco inteiro: dá releitura, nunca perda. Uma linha
+ainda não confirmada não tem SCN novo.
+
+### Transação autônoma em teste
+`pragma autonomous_transaction` numa função do teste grava e confirma dados sem confirmar o
+teste. Usado para criar o pedido "atrasado" com SCN de verdade e apagá-lo no fim, já que o
+utPLSQL desfaz só a transação principal.
