@@ -48,8 +48,36 @@ alter session set current_schema = hub_ops;
 alter session set current_schema = sys;
 @admin/03_grants_hub.sql
 
+prompt == hub_stg, hub_dw, linhagem e qualidade: tabelas
+alter session set current_schema = hub_stg;
+@stg/01_tables.sql
+alter session set current_schema = hub_dw;
+@dw/01_tables.sql
+alter session set current_schema = hub_audit;
+@audit/03_lineage.sql
+alter session set current_schema = hub_ops;
+@ops/02_data_quality.sql
+
+alter session set current_schema = sys;
+@admin/04_grants_elt.sql
+
+prompt == hub_stg, hub_dw e hub_ops: views e packages de carga
+alter session set current_schema = hub_stg;
+@stg/02_pkg_load_stg.sql
+alter session set current_schema = hub_dw;
+@dw/02_views.sql
+@dw/03_pkg_load_dw.sql
+alter session set current_schema = hub_ops;
+@ops/03_pkg_data_quality.sql
+
+alter session set current_schema = sys;
+@admin/05_grants_elt_packages.sql
+
 prompt == Verificando compilação
 exec dbms_utility.compile_schema(schema => 'ERP', compile_all => false);
+exec dbms_utility.compile_schema(schema => 'HUB_STG', compile_all => false);
+exec dbms_utility.compile_schema(schema => 'HUB_DW', compile_all => false);
+exec dbms_utility.compile_schema(schema => 'HUB_OPS', compile_all => false);
 @admin/99_check_compilation.sql
 prompt == Setup concluído
 exit

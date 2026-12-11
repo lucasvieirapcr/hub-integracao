@@ -15,7 +15,7 @@ deixa os dados prontos para análise.
 |---|---|---|
 | 1 | Fundação e sistemas de origem simulados | concluída |
 | 2 | Integrações: APIs, webhooks, SFTP, APIs públicas | concluída |
-| 3 | ELT, PL/SQL e orquestração (Airflow) | próxima |
+| 3 | ELT, PL/SQL e orquestração (Airflow) | em andamento (ELT pronto, Airflow a seguir) |
 | 4 | Gargalos e otimização com benchmark | - |
 | 5 | Rotinas analíticas e observabilidade | - |
 | 6 | Nuvem, base para IA e acabamento | - |
@@ -35,8 +35,8 @@ Loja B2B (REST)   CRM (webhooks)   Pagamentos (webhooks)   Fornecedor (SFTP/CSV)
                      hub_ops: pipeline_runs
 ```
 
-Fases 1 e 2 prontas: as origens existem e tudo o que elas mandam chega na `hub_raw`. As
-camadas `hub_stg` e `hub_dw`, o Airflow e os painéis vêm nas próximas fases.
+As origens mandam tudo para a `hub_raw`, e os packages PL/SQL levam os dados para a
+`hub_stg` e o `hub_dw`. O Airflow e os painéis vêm a seguir.
 
 ## Fase 2: integrações
 
@@ -62,17 +62,39 @@ As decisões estão nos ADRs [0006](docs/adr/0006-webhooks-com-inbox.md),
 [0007](docs/adr/0007-camada-raw-em-json.md) e
 [0008](docs/adr/0008-limites-e-cache-das-chamadas-externas.md).
 
+## Fase 3: ELT em PL/SQL
+
+`make elt` roda as cargas raw/ERP → `hub_stg` → `hub_dw` e depois as regras de qualidade.
+As transformações estão nos packages do banco; `integrations/elt.py` só chama na ordem e
+registra cada etapa.
+
+| Peça | Onde | O que faz |
+|---|---|---|
+| `pkg_load_stg` | `database/stg/` | JSON da raw e tabelas do ERP para tabelas tipadas. `MERGE` incremental por marca d'água, `BULK COLLECT` + `FORALL ... SAVE EXCEPTIONS` nas fontes grandes, linha inválida em `stg_rejects`. |
+| `pkg_load_dw` | `database/dw/` | Modelo estrela. `dim_customer` em SCD tipo 2; o pedido aponta para a versão do cliente da data em que foi criado. Foto diária do estoque por faixa de validade. |
+| `pkg_data_quality` | `database/ops/` | 11 regras gravadas em `hub_ops.data_quality_results`. Regra crítica reprovada faz `make dq` sair com erro. |
+| Linhagem | `hub_audit.lineage` | Cada carga grava destino, origem, lote e linhas gravadas. |
+
+Na carga cheia (perfil `dev`) entram 41 mil pedidos com 164 mil itens, 12,9 mil pedidos B2B
+e 1.153 clientes, em cerca de 16 segundos. Rodar de novo grava zero linhas em todas as
+etapas. Backfill de um intervalo: `make elt FROM=2026-11-01 TO=2026-11-03` (não mexe na
+marca d'água).
+
+Decisões nos ADRs [0009](docs/adr/0009-modelo-do-dw-e-scd2-no-cliente.md) a
+[0012](docs/adr/0012-linhagem-e-qualidade-no-banco.md). Os conceitos de PL/SQL usados estão em
+[`docs/conceitos-oracle.md`](docs/conceitos-oracle.md).
+
 ## Mapa vaga × projeto
 
 | Requisito (Analista de Automação de Dados) | Onde aparece | Fase |
 |---|---|---|
 | Automação, pipelines e integração entre sistemas e APIs | `integrations/`, `source_systems/` | 1 e 2 |
-| ETL/ELT eficiente | carga incremental e idempotente na raw; `stg` e `dw` na Fase 3 | 2, 3 |
+| ETL/ELT eficiente | carga incremental e idempotente na raw, na `stg` e no `dw` | 2, 3 |
 | Consultas e rotinas em bancos relacionais | `database/` (packages do ERP, `MERGE`, inbox com `SKIP LOCKED`) | 1, 2 |
 | Gargalos e soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | 4 |
 | Modernização e suporte a IA | `ai_ready/`, dicionário, linhagem, `VECTOR` | 6 |
 | Python para dados, automações e APIs | `simulator/`, `integrations/`, FastAPI | 1, 2 |
-| SQL e PL/SQL | packages, `MERGE`, transação autônoma, utPLSQL | 1, 3 |
+| SQL e PL/SQL | packages, `MERGE`, `BULK COLLECT`/`FORALL`, SCD 2, transação autônoma, utPLSQL | 1, 3 |
 | Cloud | Oracle Cloud Free Tier | 6 |
 | Orquestradores | Airflow, com ADR comparando Prefect e cron | 3 |
 | Git e código limpo | GitHub Actions (ruff, mypy, pytest, build), ADRs, PRs | 1 em diante |
@@ -97,6 +119,7 @@ make up           # Oracle, SFTP, APIs simuladas e receptor de webhooks
 make seed         # cria os esquemas, zera e recarrega ERP, APIs e SFTP (~1 ano)
 make reset-hub    # zera o hub (raw, inbox, marcas d'água); pede 'sim'
 make integrate    # APIs, arquivos do SFTP, inbox de webhooks e APIs públicas
+make elt          # raw/ERP -> stg -> dw e regras de qualidade
 make hub-status   # resumo do que entrou no hub
 ```
 
@@ -105,6 +128,7 @@ Depois, no dia a dia:
 ```bash
 make simulate     # próximo dia de operação (DAYS=7 para uma semana)
 make integrate    # só entra o que mudou
+make elt          # idem para stg e dw
 make help         # todos os comandos
 ```
 
@@ -192,8 +216,8 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 | Comando | O que roda |
 |---|---|
 | `make lint` | ruff e mypy estrito |
-| `make test` | 79 testes pytest sem rede, incluindo retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
-| `make test-plsql` | utPLSQL dos packages do ERP |
+| `make test` | 86 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
+| `make test-plsql` | utPLSQL dos packages do ERP e das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, linhagem, qualidade) |
 | `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`) |
 
 ## Estrutura
@@ -202,7 +226,7 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 simulator/         dados sintéticos, carga do ERP, simulação diária, caos
 source_systems/    APIs simuladas (b2b_store, crm, payments)
 integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, CLI
-database/          usuários, ERP, raw/int/ops, log de erros, testes utPLSQL
+database/          usuários, ERP, raw/int/stg/dw/ops, log de erros, linhagem, testes utPLSQL
 scripts/           .env local, utPLSQL, apoio ao Makefile
 tests/             unit/ e integration/
 docs/adr/          decisões de arquitetura

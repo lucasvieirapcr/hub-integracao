@@ -13,6 +13,10 @@ alternativas consideradas e as consequências (inclusive as ruins).
 | [0006](0006-webhooks-com-inbox.md) | Webhooks gravados numa inbox no Oracle e processados depois | 2 |
 | [0007](0007-camada-raw-em-json.md) | Camada raw em JSON, uma linha por versão recebida | 2 |
 | [0008](0008-limites-e-cache-das-chamadas-externas.md) | Limite do nosso lado, retry com Retry-After e cache das APIs públicas | 2 |
+| [0009](0009-modelo-do-dw-e-scd2-no-cliente.md) | Camadas stg e dw, modelo estrela e SCD tipo 2 no cliente | 3 |
+| [0010](0010-transformacoes-em-plsql.md) | Transformações em PL/SQL dentro do banco; Python só orquestra | 3 |
+| [0011](0011-rejeicao-por-linha-com-save-exceptions.md) | Rejeição por linha com `FORALL ... SAVE EXCEPTIONS` | 3 |
+| [0012](0012-linhagem-e-qualidade-no-banco.md) | Linhagem e regras de qualidade gravadas no banco | 3 |
 
 ## Modelo
 

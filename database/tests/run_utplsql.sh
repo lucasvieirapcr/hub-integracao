@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Compila e roda os testes utPLSQL do ERP. Sai com erro se algum teste falhar.
+# Compila e roda os testes utPLSQL (ERP e cargas do hub). Sai com erro se algum falhar.
 set -euo pipefail
 
 : "${ERP_DB_PASSWORD:?defina ERP_DB_PASSWORD no .env}"
+: "${HUB_DB_PASSWORD:?defina HUB_DB_PASSWORD no .env}"
 DB_DIR="${HUB_DB_DIR:-/opt/hub/database}"
 PDB="${ORACLE_PDB:-FREEPDB1}"
 REPORT=/tmp/utplsql_report.txt
@@ -14,6 +15,28 @@ whenever sqlerror exit failure
 set feedback off
 alter session set container = ${PDB};
 grant select on hub_audit.error_log to erp;
+
+-- Esquema só dos testes do hub, com o mínimo para montar cenários e conferir resultados.
+create user if not exists hub_test identified by "${HUB_DB_PASSWORD}"
+    default tablespace users quota unlimited on users;
+alter user hub_test identified by "${HUB_DB_PASSWORD}";
+grant db_developer_role to hub_test;
+grant select, update on erp.customers to hub_test;
+grant select, insert on erp.orders to hub_test;
+begin
+    for t in (select table_name from dba_tables where owner = 'HUB_RAW') loop
+        execute immediate 'grant select, insert on hub_raw.' || t.table_name || ' to hub_test';
+    end loop;
+    for t in (select owner, table_name from dba_tables where owner in ('HUB_STG', 'HUB_DW')) loop
+        execute immediate 'grant select on ' || t.owner || '.' || t.table_name || ' to hub_test';
+    end loop;
+end;
+/
+grant select on hub_audit.lineage to hub_test;
+grant select on hub_ops.data_quality_results to hub_test;
+grant execute on hub_stg.pkg_load_stg to hub_test;
+grant execute on hub_dw.pkg_load_dw to hub_test;
+grant execute on hub_ops.pkg_data_quality to hub_test;
 exit
 SQL
 
@@ -39,10 +62,31 @@ end;
 /
 
 exec ut.run('erp', ut_documentation_reporter(), a_color_console => false);
+
+-- os testes do hub montam clientes do ERP com os mesmos fixtures
+grant execute on test_fixtures to hub_test;
+
+connect hub_test/"${HUB_DB_PASSWORD}"@//localhost:1521/${PDB}
+set serveroutput on size unlimited
+@tests/hub/test_elt.sql
+
+declare
+    l_invalid pls_integer;
+begin
+    select count(*) into l_invalid from user_objects where status = 'INVALID';
+    if l_invalid > 0 then
+        raise_application_error(-20999, l_invalid || ' objeto(s) inválido(s) no esquema HUB_TEST');
+    end if;
+end;
+/
+
+exec ut.run('hub_test', ut_documentation_reporter(), a_color_console => false);
 exit
 SQL
 
-if grep -Eq '[0-9]+ tests?, 0 failed, 0 errored' "$REPORT"; then
+# Duas execuções (erp e hub_test): as duas precisam aparecer e nenhuma pode ter falha.
+summaries=$(grep -Ec '[0-9]+ tests?, [0-9]+ failed, [0-9]+ errored' "$REPORT" || true)
+if [[ "$summaries" == "2" ]] && ! grep -Eq '[1-9][0-9]* (failed|errored)' "$REPORT"; then
     echo "utPLSQL: todos os testes passaram."
 else
     echo "utPLSQL: há testes falhando (veja o relatório acima)." >&2

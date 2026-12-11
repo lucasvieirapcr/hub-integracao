@@ -103,3 +103,55 @@ existente, evitando colisão de chave na próxima inserção pelo package.
 ### Array DML (`executemany`)
 Do lado Python: o `python-oracledb` envia milhares de linhas numa única ida ao banco. É o
 equivalente, no cliente, ao `FORALL` do PL/SQL (que aparece na Fase 3).
+
+## Fase 3
+
+### `BULK COLLECT ... LIMIT`
+Lê do cursor um bloco de linhas para uma coleção em memória, numa única ida ao motor SQL.
+O `LIMIT 1000` evita carregar 40 mil pedidos de uma vez. Arquivo:
+`database/stg/02_pkg_load_stg.sql`.
+
+### `FORALL ... SAVE EXCEPTIONS`
+Manda o bloco inteiro de DML de uma vez. Com `SAVE EXCEPTIONS`, as linhas que falham não
+param as outras: no fim sobe o ORA-24381, e `sql%bulk_exceptions` diz o índice e o código de
+cada falha, que vão para `stg_rejects`. Pegadinha: só erros do DML são capturados. Um erro na
+leitura (`json_value ... error on error` dentro do `USING`) derruba o bloco todo; por isso as
+conversões devolvem `NULL` e a coluna `NOT NULL` recusa a linha (ADR 0011).
+
+### `json_value` com `returning` e `on error`
+Extrai um campo do JSON já no tipo certo (`returning number`, `returning timestamp`). Por
+padrão um erro vira `NULL`; `error on error` faz falhar. `returning timestamp` converte `Z` e
+deslocamentos (`-03:00`) para UTC.
+
+### `to_number(... default null on conversion error, 'FM999999999990D9999', 'nls_numeric_characters='',.''')`
+Converte "1234,56" no formato brasileiro sem depender da sessão. O separador de milhar é
+retirado antes com `replace`, porque uma máscara com `G` exige todos os grupos.
+
+### `standard_hash(json_array(... null on null), 'SHA256')`
+Hash das colunas de negócio. O `MERGE` só atualiza quando o hash muda, então rodar a carga
+de novo grava zero linhas. O `null on null` faz `NULL` entrar no hash (senão a posição se
+perderia).
+
+### SCD tipo 2 com `UPDATE` + `INSERT`
+Primeiro fecha a versão atual (`valid_to`, `is_current = 'N'`) dos clientes cujo hash dos
+atributos rastreados mudou, depois insere a versão nova. Não dá para fazer o fechamento com
+`MERGE ... ON (is_current = 'Y')`: o Oracle não deixa o `MERGE` alterar coluna usada no `ON`
+(ORA-38104). Arquivo: `database/dw/03_pkg_load_dw.sql`.
+
+### Índice único parcial
+`create unique index ... on dim_customer (case when is_current = 'Y' then customer_code end)`:
+só as linhas atuais entram no índice, então o banco recusa duas versões atuais do mesmo
+cliente.
+
+### `OUTER APPLY`
+Uma subconsulta que enxerga a linha da tabela da esquerda, como um `LEFT JOIN` com
+parâmetro. Usada para contar itens e unidades de cada pedido.
+
+### Commit por bloco
+Cada bloco de 1000 linhas é confirmado junto com a marca d'água. Se a carga cair no bloco
+13, a próxima execução recomeça do 13, sem reprocessar os 12 anteriores.
+
+### `p_commit => false` nos testes
+O utPLSQL abre um savepoint antes de cada teste e volta para ele no fim. Se a carga desse
+commit, os dados do teste ficariam no banco. Com `p_commit => false` a carga não confirma
+nada e o teste não deixa rastro.
