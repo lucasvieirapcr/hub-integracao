@@ -21,8 +21,10 @@ create user if not exists hub_test identified by "${HUB_DB_PASSWORD}"
     default tablespace users quota unlimited on users;
 alter user hub_test identified by "${HUB_DB_PASSWORD}";
 grant db_developer_role to hub_test;
-grant select, update on erp.customers to hub_test;
-grant select, insert on erp.orders to hub_test;
+grant select, update, delete on erp.customers to hub_test;
+grant select, insert, delete on erp.orders to hub_test;
+grant select, delete on erp.warehouses to hub_test;
+grant select, delete on erp.price_tables to hub_test;
 begin
     for t in (select table_name from dba_tables where owner = 'HUB_RAW') loop
         execute immediate 'grant select, insert on hub_raw.' || t.table_name || ' to hub_test';

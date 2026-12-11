@@ -57,9 +57,6 @@ end pkg_load_stg;
 create or replace package body pkg_load_stg as
 
     c_package    constant varchar2(30) := 'PKG_LOAD_STG';
-    -- Folga na marca d'água do ERP: uma transação que gravou um pouco antes da leitura,
-    -- mas só confirmou depois, ainda é lida na próxima execução (o MERGE absorve a repetição).
-    c_overlap    constant interval day to second := interval '5' minute;
     c_batch_size constant pls_integer := 1000;
 
     -- ORA-24381: erros em FORALL ... SAVE EXCEPTIONS
@@ -80,20 +77,22 @@ create or replace package body pkg_load_stg as
             return 0;
     end raw_watermark;
 
-    function ts_watermark(p_source in varchar2) return timestamp is
-        l_value timestamp(6);
+    -- ERP: marca d'água pelo ORA_ROWSCN (SCN da confirmação), não pelo updated_at. O SCN
+    -- só cresce; uma data gravada pela aplicação pode ficar para trás de uma já lida.
+    function scn_watermark(p_source in varchar2) return number is
+        l_value number;
     begin
-        select last_changed_at into l_value from load_watermarks where source_name = p_source;
+        select last_scn into l_value from load_watermarks where source_name = p_source;
         return l_value;
     exception
         when no_data_found then
             return null;
-    end ts_watermark;
+    end scn_watermark;
 
     -- A marca só anda para frente.
     procedure save_watermark(
         p_source in varchar2, p_run_id in varchar2,
-        p_raw_id in number default null, p_changed_at in timestamp default null
+        p_raw_id in number default null, p_scn in number default null
     ) is
     begin
         merge into load_watermarks t
@@ -101,15 +100,11 @@ create or replace package body pkg_load_stg as
            on (t.source_name = s.source_name)
          when matched then update
               set t.last_raw_id = greatest(nvl(t.last_raw_id, 0), nvl(p_raw_id, 0)),
-                  t.last_changed_at = case
-                      when t.last_changed_at is null then p_changed_at
-                      when p_changed_at is null then t.last_changed_at
-                      else greatest(t.last_changed_at, p_changed_at)
-                  end,
+                  t.last_scn = greatest(nvl(t.last_scn, 0), nvl(p_scn, 0)),
                   t.last_run_id = p_run_id,
                   t.updated_at = sys_extract_utc(systimestamp)
-         when not matched then insert (source_name, last_raw_id, last_changed_at, last_run_id)
-              values (p_source, p_raw_id, p_changed_at, p_run_id);
+         when not matched then insert (source_name, last_raw_id, last_scn, last_run_id)
+              values (p_source, p_raw_id, p_scn, p_run_id);
     end save_watermark;
 
     -- Uma linha de linhagem por (origem, lote) gravado nesta execução.
@@ -230,19 +225,19 @@ create or replace package body pkg_load_stg as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_erp_from timestamp(6);
+        l_erp_from number;
         l_crm_from number := case when p_from is null then raw_watermark('hub_raw.crm_customers') else 0 end;
-        l_erp_max  timestamp(6);
+        l_erp_max  number;
         l_crm_max  number;
         l_erp_read number;
     begin
         x_rejected := 0;
         if p_from is null then
-            l_erp_from := ts_watermark('erp.customers') - c_overlap;
+            l_erp_from := scn_watermark('erp.customers');
         end if;
 
-        select count(*), max(updated_at) into l_erp_read, l_erp_max
-          from erp.customers where l_erp_from is null or updated_at > l_erp_from;
+        select count(*), max(ora_rowscn) into l_erp_read, l_erp_max
+          from erp.customers where l_erp_from is null or ora_rowscn > l_erp_from;
 
         merge into stg_customers t
         using (
@@ -256,7 +251,7 @@ create or replace package body pkg_load_stg as
                   from erp.customers c
                   join erp.price_tables pt on pt.price_table_id = c.price_table_id
                   join erp.warehouses w on w.warehouse_id = c.warehouse_id
-                 where l_erp_from is null or c.updated_at > l_erp_from
+                 where l_erp_from is null or c.ora_rowscn > l_erp_from
               ) x
         ) s
            on (t.customer_code = s.customer_code)
@@ -341,7 +336,7 @@ create or replace package body pkg_load_stg as
 
         record_lineage(p_run_id, 'stg_customers', 'ERP.CUSTOMERS+HUB_RAW.CRM_CUSTOMERS');
         if p_from is null then
-            save_watermark('erp.customers', p_run_id, p_changed_at => l_erp_max);
+            save_watermark('erp.customers', p_run_id, p_scn => l_erp_max);
             save_watermark('hub_raw.crm_customers', p_run_id, p_raw_id => l_crm_max);
         end if;
         finish(p_commit);
@@ -358,19 +353,19 @@ create or replace package body pkg_load_stg as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_erp_from timestamp(6);
+        l_erp_from number;
         l_b2b_from number := case when p_from is null then raw_watermark('hub_raw.b2b_products') else 0 end;
-        l_erp_max  timestamp(6);
+        l_erp_max  number;
         l_b2b_max  number;
         l_b2b_read number;
     begin
         x_rejected := 0;
         if p_from is null then
-            l_erp_from := ts_watermark('erp.products') - c_overlap;
+            l_erp_from := scn_watermark('erp.products');
         end if;
 
-        select count(*), max(updated_at) into x_read, l_erp_max
-          from erp.products where l_erp_from is null or updated_at > l_erp_from;
+        select count(*), max(ora_rowscn) into x_read, l_erp_max
+          from erp.products where l_erp_from is null or ora_rowscn > l_erp_from;
 
         merge into stg_products t
         using (
@@ -380,7 +375,7 @@ create or replace package body pkg_load_stg as
                                             p.requires_prescription, p.list_price, p.is_active
                                             null on null), 'SHA256') erp_row_hash
               from erp.products p
-             where l_erp_from is null or p.updated_at > l_erp_from
+             where l_erp_from is null or p.ora_rowscn > l_erp_from
         ) s
            on (t.product_code = s.product_code)
          when matched then update
@@ -436,7 +431,7 @@ create or replace package body pkg_load_stg as
 
         record_lineage(p_run_id, 'stg_products', 'ERP.PRODUCTS+HUB_RAW.B2B_PRODUCTS');
         if p_from is null then
-            save_watermark('erp.products', p_run_id, p_changed_at => l_erp_max);
+            save_watermark('erp.products', p_run_id, p_scn => l_erp_max);
             save_watermark('hub_raw.b2b_products', p_run_id, p_raw_id => l_b2b_max);
         end if;
         finish(p_commit);
@@ -453,16 +448,16 @@ create or replace package body pkg_load_stg as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6);
-        l_max  timestamp(6);
+        l_from number;
+        l_max  number;
     begin
         x_rejected := 0;
         if p_from is null then
-            l_from := ts_watermark('erp.lots') - c_overlap;
+            l_from := scn_watermark('erp.lots');
         end if;
 
-        select count(*), max(created_at) into x_read, l_max
-          from erp.lots where l_from is null or created_at > l_from;
+        select count(*), max(ora_rowscn) into x_read, l_max
+          from erp.lots where l_from is null or ora_rowscn > l_from;
 
         merge into stg_lots t
         using (
@@ -472,7 +467,7 @@ create or replace package body pkg_load_stg as
                                             l.expires_on null on null), 'SHA256') row_hash
               from erp.lots l
               join erp.products p on p.product_id = l.product_id
-             where l_from is null or l.created_at > l_from
+             where l_from is null or l.ora_rowscn > l_from
         ) s
            on (t.lot_id = s.lot_id)
          when matched then update
@@ -490,7 +485,7 @@ create or replace package body pkg_load_stg as
 
         record_lineage(p_run_id, 'stg_lots', 'ERP.LOTS');
         if p_from is null then
-            save_watermark('erp.lots', p_run_id, p_changed_at => l_max);
+            save_watermark('erp.lots', p_run_id, p_scn => l_max);
         end if;
         finish(p_commit);
     exception
@@ -504,16 +499,16 @@ create or replace package body pkg_load_stg as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6);
-        l_max  timestamp(6);
+        l_from number;
+        l_max  number;
     begin
         x_rejected := 0;
         if p_from is null then
-            l_from := ts_watermark('erp.stock') - c_overlap;
+            l_from := scn_watermark('erp.stock');
         end if;
 
-        select count(*), max(updated_at) into x_read, l_max
-          from erp.stock where l_from is null or updated_at > l_from;
+        select count(*), max(ora_rowscn) into x_read, l_max
+          from erp.stock where l_from is null or ora_rowscn > l_from;
 
         merge into stg_stock t
         using (
@@ -521,7 +516,7 @@ create or replace package body pkg_load_stg as
                    standard_hash(json_array(s.qty_on_hand, s.qty_reserved null on null), 'SHA256') row_hash
               from erp.stock s
               join erp.warehouses w on w.warehouse_id = s.warehouse_id
-             where l_from is null or s.updated_at > l_from
+             where l_from is null or s.ora_rowscn > l_from
         ) s
            on (t.warehouse_code = s.warehouse_code and t.lot_id = s.lot_id)
          when matched then update
@@ -539,7 +534,7 @@ create or replace package body pkg_load_stg as
 
         record_lineage(p_run_id, 'stg_stock', 'ERP.STOCK');
         if p_from is null then
-            save_watermark('erp.stock', p_run_id, p_changed_at => l_max);
+            save_watermark('erp.stock', p_run_id, p_scn => l_max);
         end if;
         finish(p_commit);
     exception
@@ -557,20 +552,20 @@ create or replace package body pkg_load_stg as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6);
-        l_max  timestamp(6);
+        l_from number;
+        l_max  number;
     begin
         x_rejected := 0;
         if p_from is null then
-            l_from := ts_watermark('erp.orders') - c_overlap;
+            l_from := scn_watermark('erp.orders');
         end if;
 
-        select count(*), max(greatest(o.updated_at, nvl(i.updated_at, o.updated_at)))
+        select count(*), max(greatest(o.ora_rowscn, nvl(i.ora_rowscn, o.ora_rowscn)))
           into x_read, l_max
           from erp.orders o
           left join erp.invoices i on i.order_id = o.order_id
          where (p_from is not null and o.order_date between p_from and p_to)
-            or (p_from is null and (l_from is null or o.updated_at > l_from or i.updated_at > l_from));
+            or (p_from is null and (l_from is null or o.ora_rowscn > l_from or i.ora_rowscn > l_from));
 
         merge into stg_orders t
         using (
@@ -590,7 +585,7 @@ create or replace package body pkg_load_stg as
                   join erp.warehouses w on w.warehouse_id = o.warehouse_id
                   left join erp.invoices i on i.order_id = o.order_id
                  where (p_from is not null and o.order_date between p_from and p_to)
-                    or (p_from is null and (l_from is null or o.updated_at > l_from or i.updated_at > l_from))
+                    or (p_from is null and (l_from is null or o.ora_rowscn > l_from or i.ora_rowscn > l_from))
               ) x
         ) s
            on (t.order_id = s.order_id)
@@ -626,7 +621,7 @@ create or replace package body pkg_load_stg as
                      from erp.orders o
                      left join erp.invoices i on i.order_id = o.order_id
                     where (p_from is not null and o.order_date between p_from and p_to)
-                       or (p_from is null and (l_from is null or o.updated_at > l_from or i.updated_at > l_from)))
+                       or (p_from is null and (l_from is null or o.ora_rowscn > l_from or i.ora_rowscn > l_from)))
         ) s
            on (t.order_id = s.order_id and t.line_number = s.line_number)
          when matched then update
@@ -645,7 +640,7 @@ create or replace package body pkg_load_stg as
         record_lineage(p_run_id, 'stg_orders', 'ERP.ORDERS');
         record_lineage(p_run_id, 'stg_order_items', 'ERP.ORDER_ITEMS');
         if p_from is null then
-            save_watermark('erp.orders', p_run_id, p_changed_at => l_max);
+            save_watermark('erp.orders', p_run_id, p_scn => l_max);
         end if;
         finish(p_commit);
     exception

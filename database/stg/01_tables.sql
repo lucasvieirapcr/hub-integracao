@@ -8,7 +8,7 @@
 create table if not exists load_watermarks (
     source_name      varchar2(60)   not null,
     last_raw_id      number,
-    last_changed_at  timestamp(6),
+    last_scn         number,
     last_run_id      varchar2(36),
     updated_at       timestamp(6)   default sys_extract_utc(systimestamp) not null,
     constraint pk_load_watermarks primary key (source_name)

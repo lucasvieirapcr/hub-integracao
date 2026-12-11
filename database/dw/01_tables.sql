@@ -3,13 +3,13 @@
 
 create table if not exists load_watermarks (
     source_name      varchar2(60)   not null,
-    last_changed_at  timestamp(6),
+    last_scn         number,
     last_run_id      varchar2(36),
     updated_at       timestamp(6)   default sys_extract_utc(systimestamp) not null,
     constraint pk_load_watermarks primary key (source_name)
 );
 
-comment on table load_watermarks is 'Até onde cada carga do dw já leu da stg (stg.loaded_at).';
+comment on table load_watermarks is 'Até onde cada carga do dw já leu da stg (ORA_ROWSCN das tabelas da stg).';
 
 create table if not exists dim_date (
     date_key      number(8)     not null,

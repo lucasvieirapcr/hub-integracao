@@ -1,7 +1,7 @@
 create or replace package pkg_load_dw authid definer as
     -- Cargas do dw a partir da stg. Mesmo contrato do pkg_load_stg:
     --   p_run_id, p_from/p_to (backfill por data do pedido), p_commit (false nos testes)
-    -- Incremental: lê da stg só o que mudou desde a marca (stg.loaded_at).
+    -- Incremental: lê da stg só o que mudou desde a marca (ORA_ROWSCN das tabelas da stg).
 
     procedure load_dim_date(
         p_run_id in varchar2, p_from in date default null, p_to in date default null,
@@ -44,36 +44,36 @@ end pkg_load_dw;
 create or replace package body pkg_load_dw as
 
     c_package constant varchar2(30) := 'PKG_LOAD_DW';
-    c_overlap constant interval day to second := interval '5' minute;
     -- Primeira versão de um cliente vale desde sempre: pedidos antigos também acham a versão.
     c_beginning constant timestamp := timestamp '1900-01-01 00:00:00';
     c_open_end  constant timestamp := timestamp '9999-12-31 00:00:00';
 
     -- ------------------------------------------------------------------ apoio
 
-    function watermark(p_source in varchar2) return timestamp is
-        l_value timestamp(6);
+    -- Marca d'água pelo ORA_ROWSCN das tabelas da stg (ver o pacote da stg).
+    function watermark(p_source in varchar2) return number is
+        l_value number;
     begin
-        select last_changed_at into l_value from load_watermarks where source_name = p_source;
-        return l_value - c_overlap;
+        select last_scn into l_value from load_watermarks where source_name = p_source;
+        return l_value;
     exception
         when no_data_found then
             return null;
     end watermark;
 
-    procedure save_watermark(p_source in varchar2, p_run_id in varchar2, p_changed_at in timestamp) is
+    procedure save_watermark(p_source in varchar2, p_run_id in varchar2, p_scn in number) is
     begin
-        if p_changed_at is null then
+        if p_scn is null then
             return;
         end if;
         merge into load_watermarks t
         using (select p_source source_name from dual) s
            on (t.source_name = s.source_name)
          when matched then update
-              set t.last_changed_at = greatest(nvl(t.last_changed_at, p_changed_at), p_changed_at),
+              set t.last_scn = greatest(nvl(t.last_scn, p_scn), p_scn),
                   t.last_run_id = p_run_id, t.updated_at = sys_extract_utc(systimestamp)
-         when not matched then insert (source_name, last_changed_at, last_run_id)
-              values (p_source, p_changed_at, p_run_id);
+         when not matched then insert (source_name, last_scn, last_run_id)
+              values (p_source, p_scn, p_run_id);
     end save_watermark;
 
     procedure record_lineage(p_run_id in varchar2, p_table in varchar2, p_source_table in varchar2) is
@@ -167,18 +167,18 @@ create or replace package body pkg_load_dw as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6) := case when p_from is null then watermark('dim_product') end;
-        l_max  timestamp(6);
+        l_from number := case when p_from is null then watermark('dim_product') end;
+        l_max  number;
     begin
         x_rejected := 0;
-        select count(*), max(loaded_at) into x_read, l_max
-          from hub_stg.stg_products where l_from is null or loaded_at > l_from;
+        select count(*), max(ora_rowscn) into x_read, l_max
+          from hub_stg.stg_products where l_from is null or ora_rowscn > l_from;
 
         merge into dim_product t
         using (
             select p.*, standard_hash(rawtohex(p.erp_row_hash) || rawtohex(p.b2b_row_hash), 'SHA256') hash
               from hub_stg.stg_products p
-             where l_from is null or p.loaded_at > l_from
+             where l_from is null or p.ora_rowscn > l_from
         ) s
            on (t.product_code = s.product_code)
          when matched then update
@@ -216,12 +216,12 @@ create or replace package body pkg_load_dw as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6) := case when p_from is null then watermark('dim_lot') end;
-        l_max  timestamp(6);
+        l_from number := case when p_from is null then watermark('dim_lot') end;
+        l_max  number;
     begin
         x_rejected := 0;
-        select count(*), max(loaded_at) into x_read, l_max
-          from hub_stg.stg_lots where l_from is null or loaded_at > l_from;
+        select count(*), max(ora_rowscn) into x_read, l_max
+          from hub_stg.stg_lots where l_from is null or ora_rowscn > l_from;
 
         merge into dim_lot t
         using (
@@ -229,7 +229,7 @@ create or replace package body pkg_load_dw as
                    l.source_system, l.source_batch_id, l.row_hash
               from hub_stg.stg_lots l
               join dim_product p on p.product_code = l.product_code
-             where l_from is null or l.loaded_at > l_from
+             where l_from is null or l.ora_rowscn > l_from
         ) s
            on (t.lot_id = s.lot_id)
          when matched then update
@@ -268,15 +268,15 @@ create or replace package body pkg_load_dw as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6) := case when p_from is null then watermark('dim_customer') end;
-        l_max  timestamp(6);
+        l_from number := case when p_from is null then watermark('dim_customer') end;
+        l_max  number;
     begin
         x_rejected := 0;
-        select count(*), max(loaded_at) into x_read, l_max
-          from v_customer_source where l_from is null or loaded_at > l_from;
+        select count(*), max(row_scn) into x_read, l_max
+          from v_customer_source where l_from is null or row_scn > l_from;
 
         merge into dim_customer t
-        using (select * from v_customer_source where l_from is null or loaded_at > l_from) s
+        using (select * from v_customer_source where l_from is null or row_scn > l_from) s
            on (t.customer_code = s.customer_code and t.is_current = 'Y')
          when matched then update
               set t.contact_name = s.contact_name, t.email = s.email, t.phone = s.phone,
@@ -298,7 +298,7 @@ create or replace package body pkg_load_dw as
          where t.is_current = 'Y'
            and exists (select 1 from v_customer_source s
                         where s.customer_code = t.customer_code
-                          and (l_from is null or s.loaded_at > l_from)
+                          and (l_from is null or s.row_scn > l_from)
                           and s.scd_hash <> t.scd_hash);
 
         insert into dim_customer (
@@ -313,7 +313,7 @@ create or replace package body pkg_load_dw as
                    c_beginning),
                s.source_system, s.source_batch_id, p_run_id
           from v_customer_source s
-         where (l_from is null or s.loaded_at > l_from)
+         where (l_from is null or s.row_scn > l_from)
            and not exists (select 1 from dim_customer c
                             where c.customer_code = s.customer_code and c.is_current = 'Y');
         x_written := x_written + sql%rowcount;
@@ -337,14 +337,14 @@ create or replace package body pkg_load_dw as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6) := case when p_from is null then watermark('fct_orders') end;
-        l_max  timestamp(6);
+        l_from number := case when p_from is null then watermark('fct_orders') end;
+        l_max  number;
     begin
         x_rejected := 0;
-        select count(*), max(o.loaded_at) into x_read, l_max
+        select count(*), max(o.ora_rowscn) into x_read, l_max
           from hub_stg.stg_orders o
          where (p_from is not null and o.order_date between p_from and p_to)
-            or (p_from is null and (l_from is null or o.loaded_at > l_from));
+            or (p_from is null and (l_from is null or o.ora_rowscn > l_from));
 
         merge into fct_orders t
         using (
@@ -367,7 +367,7 @@ create or replace package body pkg_load_dw as
                     on c.customer_code = o.customer_code
                    and o.erp_created_at >= c.valid_from and o.erp_created_at < c.valid_to
                  where (p_from is not null and o.order_date between p_from and p_to)
-                    or (p_from is null and (l_from is null or o.loaded_at > l_from))
+                    or (p_from is null and (l_from is null or o.ora_rowscn > l_from))
               ) x
         ) s
            on (t.order_id = s.order_id)
@@ -408,7 +408,7 @@ create or replace package body pkg_load_dw as
                     on c.customer_code = o.customer_code
                    and o.erp_created_at >= c.valid_from and o.erp_created_at < c.valid_to
                  where (p_from is not null and o.order_date between p_from and p_to)
-                    or (p_from is null and (l_from is null or oi.loaded_at > l_from or o.loaded_at > l_from))
+                    or (p_from is null and (l_from is null or oi.ora_rowscn > l_from or o.ora_rowscn > l_from))
               ) x
         ) s
            on (t.order_id = s.order_id and t.line_number = s.line_number)
@@ -448,16 +448,16 @@ create or replace package body pkg_load_dw as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_from timestamp(6) := case when p_from is null then watermark('fct_payments') end;
-        l_max  timestamp(6);
+        l_from number := case when p_from is null then watermark('fct_payments') end;
+        l_max  number;
     begin
         x_rejected := 0;
-        select count(*), max(greatest(p.loaded_at, nvl(o.loaded_at, p.loaded_at)))
+        select count(*), max(greatest(p.ora_rowscn, nvl(o.ora_rowscn, p.ora_rowscn)))
           into x_read, l_max
           from hub_stg.stg_payments p
           left join hub_stg.stg_orders o on o.external_order_ref = p.order_ref
          where (p_from is not null and p.created_at >= p_from and p.created_at < p_to + 1)
-            or (p_from is null and (l_from is null or p.loaded_at > l_from or o.loaded_at > l_from));
+            or (p_from is null and (l_from is null or p.ora_rowscn > l_from or o.ora_rowscn > l_from));
 
         merge into fct_payments t
         using (
@@ -476,7 +476,7 @@ create or replace package body pkg_load_dw as
                     on c.customer_code = b.customer_code
                    and p.created_at >= c.valid_from and p.created_at < c.valid_to
                  where (p_from is not null and p.created_at >= p_from and p.created_at < p_to + 1)
-                    or (p_from is null and (l_from is null or p.loaded_at > l_from or o.loaded_at > l_from))
+                    or (p_from is null and (l_from is null or p.ora_rowscn > l_from or o.ora_rowscn > l_from))
               ) x
         ) s
            on (t.payment_id = s.payment_id)
@@ -516,14 +516,20 @@ create or replace package body pkg_load_dw as
         p_commit in boolean default true,
         x_read out number, x_written out number, x_rejected out number
     ) is
-        l_day date := p_to;
+        l_day date;
     begin
         x_rejected := 0;
-        -- Sem p_to, a foto é do dia de negócio: o último dia com pedidos no ERP. No projeto
-        -- o calendário é simulado; em produção seria o dia de hoje.
-        if l_day is null then
-            select nvl(max(order_date), trunc(sys_extract_utc(systimestamp)))
-              into l_day from hub_stg.stg_orders;
+        x_read := 0;
+        x_written := 0;
+        -- A foto é do dia de negócio: o último dia com pedidos no ERP. No projeto o calendário
+        -- é simulado; em produção seria o dia de hoje.
+        select nvl(max(order_date), trunc(sys_extract_utc(systimestamp)))
+          into l_day from hub_stg.stg_orders;
+        -- O ERP só guarda o saldo atual. Um backfill de dias passados não tem como refazer a
+        -- foto daqueles dias, então não grava nada (em vez de pôr o saldo de hoje na data antiga).
+        if p_to is not null and p_to < l_day then
+            finish(p_commit);
+            return;
         end if;
         select count(*) into x_read from hub_stg.stg_stock;
 
