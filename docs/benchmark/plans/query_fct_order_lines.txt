@@ -1,0 +1,29 @@
+SQL_ID  dxxsap4c96jqs, child number 0
+-------------------------------------
+select /*+ bench_fct_order_lines */ sum(amount) from fct_order_lines 
+where order_date >= :m and order_date < add_months(:m, 1)
+ 
+Plan hash value: 3561769073
+ 
+---------------------------------------------------------------------------------------
+| Id  | Operation           | Name            | Rows  | Bytes | Cost (%CPU)| Time     |
+---------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT    |                 |       |       | 31334 (100)|          |
+|   1 |  SORT AGGREGATE     |                 |     1 |    13 |            |          |
+|*  2 |   FILTER            |                 |       |       |            |          |
+|*  3 |    TABLE ACCESS FULL| FCT_ORDER_LINES |   404K|  5139K| 31334   (1)| 00:00:02 |
+---------------------------------------------------------------------------------------
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - filter(ADD_MONTHS(:M,1)>:M)
+   3 - filter(("ORDER_DATE">=:M AND "ORDER_DATE"<ADD_MONTHS(:M,1)))
+ 
+Hint Report (identified by operation id / Query Block Name / Object Alias):
+Total hints for statement: 1 (E - Syntax error (1))
+---------------------------------------------------------------------------
+ 
+   1 -  SEL$1
+         E -  bench_fct_order_lines
+ 

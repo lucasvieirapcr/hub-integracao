@@ -4,7 +4,7 @@ column name format a30
 column text format a80
 select owner, name, type, line, position, text
   from dba_errors
- where owner in ('ERP', 'HUB_AUDIT', 'HUB_STG', 'HUB_DW', 'HUB_OPS')
+ where owner in ('ERP', 'HUB_AUDIT', 'HUB_STG', 'HUB_DW', 'HUB_OPS', 'HUB_BENCH')
  order by owner, name, type, sequence;
 
 declare
@@ -13,7 +13,7 @@ begin
     select count(*)
       into l_invalid
       from dba_objects
-     where owner in ('ERP', 'HUB_AUDIT', 'HUB_STG', 'HUB_DW', 'HUB_OPS')
+     where owner in ('ERP', 'HUB_AUDIT', 'HUB_STG', 'HUB_DW', 'HUB_OPS', 'HUB_BENCH')
        and status = 'INVALID';
     if l_invalid > 0 then
         raise_application_error(-20999, l_invalid || ' objeto(s) inválido(s); veja a lista acima');

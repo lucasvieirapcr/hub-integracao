@@ -16,7 +16,7 @@ deixa os dados prontos para análise.
 | 1 | Fundação e sistemas de origem simulados | concluída |
 | 2 | Integrações: APIs, webhooks, SFTP, APIs públicas | concluída |
 | 3 | ELT, PL/SQL e orquestração (Airflow) | concluída |
-| 4 | Gargalos e otimização com benchmark | - |
+| 4 | Gargalos e otimização com benchmark | concluída |
 | 5 | Rotinas analíticas e observabilidade | - |
 | 6 | Nuvem, base para IA e acabamento | - |
 
@@ -103,6 +103,28 @@ As tarefas só chamam `integrations/orchestration.py`; a mesma lógica roda pela
 Airflow. Novas tentativas com espera crescente, pools para limitar o uso do Oracle e das
 APIs, e regra crítica de qualidade reprovada falha a execução. Decisões nos ADRs
 [0013](docs/adr/0013-airflow-local.md) e [0014](docs/adr/0014-airflow-prefect-cron.md).
+
+## Fase 4: gargalos e otimização
+
+Benchmark da carga da fato de itens com 2,3 milhões de pedidos e 9,2 milhões de itens, num
+esquema separado (`hub_bench`), da versão linha a linha até a incremental com índices, e o
+reprocessamento de um mês em tabela comum contra particionada. Fora do banco, a busca de
+pedidos na API em série contra assíncrona com limite de concorrência. Cada versão confere o
+resultado com as outras; números, planos de execução e esperas em
+[`docs/otimizacao.md`](docs/otimizacao.md).
+
+A carga do dia caiu de 7,3 horas (linha a linha, projetada) para 3,3 segundos (incremental),
+o reprocessamento de um mês ficou 4x mais rápido com partição e a consulta do mês, 10x. A
+conferência também barrou uma versão "otimizada" que perdia 41 pedidos.
+
+```bash
+make benchmark-data   # gera a origem (uma vez; dezenas de minutos, alguns GB)
+make benchmark        # roda as versões do banco (hub_bench.bench_results) e a da API
+```
+
+Decisões nos ADRs [0016](docs/adr/0016-benchmark-em-esquema-separado.md),
+[0017](docs/adr/0017-particionamento-mensal-da-fato.md) e
+[0018](docs/adr/0018-busca-assincrona-com-limite.md).
 
 ## Mapa vaga × projeto
 
@@ -240,7 +262,7 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 | `make test` | 86 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
 | `make test-dags` | carrega as DAGs na imagem do Airflow e confere dependências, pools e novas tentativas |
 | `make test-plsql` | utPLSQL dos packages do ERP e das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, pedido com data atrasada, linhagem, qualidade) |
-| `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`) |
+| `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`); benchmark no perfil `test` conferindo que todas as versões chegam ao mesmo resultado (pula se a origem grande estiver carregada) |
 
 ## Estrutura
 
@@ -248,6 +270,7 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 simulator/         dados sintéticos, carga do ERP, simulação diária, caos
 source_systems/    APIs simuladas (b2b_store, crm, payments)
 integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, ELT, CLI
+benchmark/         geração da origem grande e medição das versões da carga (Fase 4)
 dags/              DAGs do Airflow
 orchestration/     imagem do Airflow com o pacote do hub
 database/          usuários, ERP, raw/int/stg/dw/ops, log de erros, linhagem, testes utPLSQL

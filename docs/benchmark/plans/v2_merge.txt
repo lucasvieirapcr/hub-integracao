@@ -1,0 +1,54 @@
+SQL_ID  gqvmzx7c35h43, child number 0
+-------------------------------------
+MERGE /*+ bench_v2 */ INTO FCT_ORDER_LINES T USING V_FCT_SOURCE S ON 
+(T.ORDER_ID = S.ORDER_ID AND T.LINE_NUMBER = S.LINE_NUMBER) WHEN 
+MATCHED THEN UPDATE SET T.ORDER_DATE = S.ORDER_DATE, T.DATE_KEY = 
+S.DATE_KEY, T.CUSTOMER_SK = S.CUSTOMER_SK, T.PRODUCT_SK = S.PRODUCT_SK, 
+T.STATUS = S.STATUS, T.QUANTITY = S.QUANTITY, T.UNIT_PRICE = 
+S.UNIT_PRICE, T.AMOUNT = S.AMOUNT, T.ROW_HASH = S.ROW_HASH WHERE 
+T.ROW_HASH <> S.ROW_HASH WHEN NOT MATCHED THEN INSERT (ORDER_ID, 
+LINE_NUMBER, ORDER_DATE, DATE_KEY, CUSTOMER_SK, PRODUCT_SK, STATUS, 
+QUANTITY, UNIT_PRICE, AMOUNT, ROW_HASH) VALUES (S.ORDER_ID, 
+S.LINE_NUMBER, S.ORDER_DATE, S.DATE_KEY, S.CUSTOMER_SK, S.PRODUCT_SK, 
+S.STATUS, S.QUANTITY, S.UNIT_PRICE, S.AMOUNT, S.ROW_HASH)
+ 
+Plan hash value: 1178582382
+ 
+----------------------------------------------------------------------------------------------------
+| Id  | Operation                | Name            | Rows  | Bytes |TempSpc| Cost (%CPU)| Time     |
+----------------------------------------------------------------------------------------------------
+|   0 | MERGE STATEMENT          |                 |       |       |       |   131K(100)|          |
+|   1 |  MERGE                   | FCT_ORDER_LINES |       |       |       |            |          |
+|   2 |   VIEW                   |                 |       |       |       |            |          |
+|*  3 |    HASH JOIN             |                 |  9120K|  1443M|       |   131K  (1)| 00:00:06 |
+|   4 |     TABLE ACCESS FULL    | DIM_PRODUCT     |  2400 | 19200 |       |     5   (0)| 00:00:01 |
+|*  5 |     HASH JOIN            |                 |  9120K|  1374M|       |   131K  (1)| 00:00:06 |
+|   6 |      TABLE ACCESS FULL   | DIM_DATE        |   730 | 10220 |       |     3   (0)| 00:00:01 |
+|*  7 |      HASH JOIN           |                 |  9120K|  1252M|       |   131K  (1)| 00:00:06 |
+|   8 |       TABLE ACCESS FULL  | DIM_CUSTOMER    | 20000 |   195K|       |    22   (0)| 00:00:01 |
+|*  9 |       HASH JOIN OUTER    |                 |  9179K|  1173M|   534M|   131K  (1)| 00:00:06 |
+|* 10 |        HASH JOIN         |                 |  9179K|   428M|    90M| 31210   (1)| 00:00:02 |
+|  11 |         TABLE ACCESS FULL| SRC_ORDERS      |  2303K|    63M|       |  4139   (1)| 00:00:01 |
+|  12 |         TABLE ACCESS FULL| SRC_ORDER_ITEMS |  9215K|   175M|       |  8587   (1)| 00:00:01 |
+|  13 |        TABLE ACCESS FULL | FCT_ORDER_LINES |  9209K|   746M|       | 31331   (1)| 00:00:02 |
+----------------------------------------------------------------------------------------------------
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - access("P"."PRODUCT_ID"="I"."PRODUCT_ID")
+   5 - access("D"."FULL_DATE"="O"."ORDER_DATE")
+   7 - access("C"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+   9 - access("T"."LINE_NUMBER"="I"."LINE_NUMBER" AND "T"."ORDER_ID"="O"."ORDER_ID")
+  10 - access("I"."ORDER_ID"="O"."ORDER_ID")
+ 
+Hint Report (identified by operation id / Query Block Name / Object Alias):
+Total hints for statement: 2 (E - Syntax error (2))
+---------------------------------------------------------------------------
+ 
+   0 -  SEL$1
+         E -  bench_v2
+ 
+   1 -  MRG$1
+         E -  bench_v2
+ 

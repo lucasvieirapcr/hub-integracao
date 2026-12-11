@@ -167,3 +167,71 @@ ainda não confirmada não tem SCN novo.
 `pragma autonomous_transaction` numa função do teste grava e confirma dados sem confirmar o
 teste. Usado para criar o pedido "atrasado" com SCN de verdade e apagá-lo no fim, já que o
 utPLSQL desfaz só a transação principal.
+
+## Fase 4
+
+### Linha a linha × conjunto
+Um loop que lê uma linha, faz três consultas para achar as chaves e grava com `commit` a
+cada volta troca de contexto entre PL/SQL e SQL milhões de vezes e espera o disco a cada
+`commit` (`log file sync`). A mesma carga num único `insert ... select` ou `merge` deixa o
+banco resolver tudo de uma vez, com junções em vez de consultas por linha. É a V0 do
+benchmark. Arquivo: `database/bench/02_pkg_bench.sql`.
+
+### `BULK COLLECT` + `FORALL` sem `SAVE EXCEPTIONS`
+Meio-termo entre o loop e o SQL puro: lê 10 mil linhas por vez e grava o bloco numa só ida
+ao motor SQL. Ajuda quando há lógica em PL/SQL entre a leitura e a gravação; quando não há,
+um `insert ... select` costuma ser igual ou melhor.
+
+### Filtro com função na coluna
+`where trunc(updated_at) >= trunc(:wm)` não usa o índice de `updated_at`, porque o índice
+guarda `updated_at`, não `trunc(updated_at)`. Levar a função para o outro lado,
+`where updated_at >= trunc(:wm)`, dá o mesmo resultado e deixa o índice servir. A
+alternativa seria um índice baseado em função, que só vale se o filtro não puder mudar.
+Encurtar para `updated_at > :wm` lê menos, mas perde pedidos cujo horário é anterior à marca
+(no benchmark, 41 faturamentos logo depois da meia-noite); por isso o pipeline usa o
+`ORA_ROWSCN` (ADR 0015).
+
+### Tabela temporária global (GTT)
+`create global temporary table ... on commit delete rows`: a estrutura é permanente, os
+dados são de cada sessão e somem no `commit`. Guarda a lista de pedidos alterados entre a
+leitura incremental e o `MERGE`, sem gerar redo das linhas.
+
+### `insert /*+ append */` (carga direta)
+Grava blocos novos acima da marca de nível alto da tabela, sem passar pelo cache de buffers
+e sem procurar espaço livre. Gera pouco undo, mas trava a tabela até o `commit` e a sessão
+não consegue ler a tabela antes dele (ORA-12838).
+
+### Particionamento por intervalo e poda
+`partition by range (order_date) interval (numtoyminterval(1, 'MONTH'))` guarda cada mês num
+segmento separado e cria a partição sozinho. Uma consulta com `order_date` entre duas datas
+lê só as partições do intervalo (*partition pruning*; no plano aparece `PARTITION RANGE
+SINGLE` ou `ITERATOR`). `truncate partition for (date ...)` apaga um mês sem apagar linha a
+linha; `update indexes` mantém os índices globais válidos (ADR 0017).
+
+### Índice local
+Criado com `local`, tem um pedaço por partição. Truncar ou trocar uma partição mexe só no
+pedaço dela, sem invalidar o resto.
+
+### Plano de execução real (`DBMS_XPLAN.DISPLAY_CURSOR`)
+`explain plan` mostra o que o otimizador *pretende* fazer; `display_cursor(sql_id)` mostra o
+plano que de fato rodou, tirado da memória compartilhada. Para achar o `sql_id` de um
+comando de dentro de um package, o comando leva um hint que não existe
+(`/*+ bench_v2 */`): o PL/SQL apaga comentários comuns ao compilar, mas mantém hints, e o
+Oracle ignora o que não reconhece. Os planos ficam em `docs/benchmark/plans/`.
+
+### Eventos de espera (`V$SESSION_EVENT`)
+Quanto tempo a sessão passou esperando, por motivo: `log file sync` (commit esperando o
+disco), `db file sequential read` (leitura de um bloco, típico de índice),
+`db file scattered read`/`direct path read` (leitura em sequência, típico de varredura),
+`enq: RO - fast object reuse` (o truncate esperando o banco descartar os blocos do objeto).
+A diferença entre a foto antes e depois de cada versão diz onde o tempo foi.
+
+### Estatísticas do otimizador
+`dbms_stats.gather_schema_stats` conta linhas, valores distintos e distribuição. Sem elas, o
+otimizador chuta tamanhos e escolhe junções ruins. O benchmark coleta depois de gerar a
+origem e depois de criar os índices.
+
+### Tablespace `bigfile`
+Um único arquivo de dados que pode crescer muito, em vez de vários de até 32 GB. Simples
+para um esquema de teste que cresce e some; o benchmark fica isolado na tablespace `bench`
+(ADR 0016).

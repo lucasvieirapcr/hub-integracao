@@ -73,11 +73,19 @@ alter session set current_schema = hub_ops;
 alter session set current_schema = sys;
 @admin/05_grants_elt_packages.sql
 
+prompt == hub_bench: benchmark da Fase 4
+@admin/06_bench.sql
+alter session set current_schema = hub_bench;
+@bench/01_tables.sql
+@bench/02_pkg_bench.sql
+alter session set current_schema = sys;
+
 prompt == Verificando compilação
 exec dbms_utility.compile_schema(schema => 'ERP', compile_all => false);
 exec dbms_utility.compile_schema(schema => 'HUB_STG', compile_all => false);
 exec dbms_utility.compile_schema(schema => 'HUB_DW', compile_all => false);
 exec dbms_utility.compile_schema(schema => 'HUB_OPS', compile_all => false);
+exec dbms_utility.compile_schema(schema => 'HUB_BENCH', compile_all => false);
 @admin/99_check_compilation.sql
 prompt == Setup concluído
 exit

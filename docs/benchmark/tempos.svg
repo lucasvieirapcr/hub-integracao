@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 368" font-family="system-ui, sans-serif" font-size="12">
+<rect width="760" height="368" fill="#ffffff"/>
+<text x="16" y="24" font-size="15" font-weight="600" fill="#1f2328">Mediana por versão (segundos, escala logarítmica)</text>
+<line x1="300.0" y1="40" x2="300.0" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="300.0" y="352" text-anchor="middle" fill="#59636e">0,01 s</text>
+<line x1="352.9" y1="40" x2="352.9" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="352.9" y="352" text-anchor="middle" fill="#59636e">0,10 s</text>
+<line x1="405.7" y1="40" x2="405.7" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="405.7" y="352" text-anchor="middle" fill="#59636e">1,00 s</text>
+<line x1="458.6" y1="40" x2="458.6" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="458.6" y="352" text-anchor="middle" fill="#59636e">10,00 s</text>
+<line x1="511.4" y1="40" x2="511.4" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="511.4" y="352" text-anchor="middle" fill="#59636e">2 min</text>
+<line x1="564.3" y1="40" x2="564.3" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="564.3" y="352" text-anchor="middle" fill="#59636e">17 min</text>
+<line x1="617.1" y1="40" x2="617.1" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="617.1" y="352" text-anchor="middle" fill="#59636e">2,8 h</text>
+<line x1="670.0" y1="40" x2="670.0" y2="336" stroke="#d1d9e0" stroke-width="1"/>
+<text x="670.0" y="352" text-anchor="middle" fill="#59636e">27,8 h</text>
+<text x="16" y="61" fill="#1f2328"><title>Ingênua: linha a linha, commit por linha, recarga completa</title>V0 · Ingênua: linha a linha, commit por linha…</text>
+<rect x="300" y="48" width="339.3" height="18" rx="3" fill="#2f6fb5" fill-opacity="0.45"/>
+<text x="645.3" y="61" fill="#1f2328">7,3 h (projetada)</text>
+<text x="16" y="89" fill="#1f2328"><title>Lote: BULK COLLECT + FORALL, um commit</title>V1 · Lote: BULK COLLECT + FORALL, um commit</text>
+<rect x="300" y="76" width="274.1" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="580.1" y="89" fill="#1f2328">26 min</text>
+<text x="16" y="117" fill="#1f2328"><title>MERGE único, grava só o que mudou</title>V2 · MERGE único, grava só o que mudou</text>
+<rect x="300" y="104" width="242.5" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="548.5" y="117" fill="#1f2328">6 min</text>
+<text x="16" y="145" fill="#1f2328"><title>Incremental, mas trunc() na coluna e sem índices</title>V3 · Incremental, mas trunc() na coluna e sem…</text>
+<rect x="300" y="132" width="133.1" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="439.1" y="145" fill="#1f2328">3,29 s</text>
+<text x="16" y="173" fill="#1f2328"><title>Incremental com filtro sem função na coluna e índices</title>V4 · Incremental com filtro sem função na col…</text>
+<rect x="300" y="160" width="166.4" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="472.4" y="173" fill="#1f2328">14,06 s</text>
+<text x="16" y="201" fill="#1f2328"><title>Incremental pelo ORA_ROWSCN (sem índice possível)</title>V4b · Incremental pelo ORA_ROWSCN (sem índice…</text>
+<rect x="300" y="188" width="139.1" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="445.1" y="201" fill="#1f2328">4,28 s</text>
+<text x="16" y="229" fill="#1f2328"><title>Reprocessar 08/2026: tabela comum, delete + insert</title>M1 · Reprocessar 08/2026: tabela comum, delet…</text>
+<rect x="300" y="216" width="162.0" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="468.0" y="229" fill="#1f2328">11,60 s</text>
+<text x="16" y="257" fill="#1f2328"><title>Reprocessar 08/2026: partição truncada + insert direto</title>M2 · Reprocessar 08/2026: partição truncada +…</text>
+<rect x="300" y="244" width="130.1" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="436.1" y="257" fill="#1f2328">2,89 s</text>
+<text x="16" y="285" fill="#1f2328"><title>Total do mês 08/2026, tabela comum</title>Q1 · Total do mês 08/2026, tabela comum</text>
+<rect x="300" y="272" width="83.0" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="389.0" y="285" fill="#1f2328">0,37 s</text>
+<text x="16" y="313" fill="#1f2328"><title>Total do mês 08/2026, particionada (poda)</title>Q2 · Total do mês 08/2026, particionada (poda)</text>
+<rect x="300" y="300" width="30.0" height="18" rx="3" fill="#2f6fb5" fill-opacity="1"/>
+<text x="336.0" y="313" fill="#1f2328">0,04 s</text>
+</svg>

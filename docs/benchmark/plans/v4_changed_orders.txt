@@ -1,0 +1,28 @@
+SQL_ID  37gzyyntt8rpx, child number 0
+-------------------------------------
+INSERT /*+ bench_v4 */ INTO BENCH_CHANGED_ORDERS SELECT ORDER_ID FROM 
+SRC_ORDERS WHERE UPDATED_AT >= TRUNC(:B1 )
+ 
+Plan hash value: 4080161539
+ 
+--------------------------------------------------------------------------------------------------------------
+| Id  | Operation                            | Name                  | Rows  | Bytes | Cost (%CPU)| Time     |
+--------------------------------------------------------------------------------------------------------------
+|   0 | INSERT STATEMENT                     |                       |       |       |  3029 (100)|          |
+|   1 |  LOAD TABLE CONVENTIONAL             | BENCH_CHANGED_ORDERS  |       |       |            |          |
+|   2 |   TABLE ACCESS BY INDEX ROWID BATCHED| SRC_ORDERS            |  3161 | 53737 |  3029   (1)| 00:00:01 |
+|*  3 |    INDEX RANGE SCAN                  | IX_SRC_ORDERS_UPDATED |  3161 |       |    11   (0)| 00:00:01 |
+--------------------------------------------------------------------------------------------------------------
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - access("UPDATED_AT">=TRUNC(:B1))
+ 
+Hint Report (identified by operation id / Query Block Name / Object Alias):
+Total hints for statement: 1 (E - Syntax error (1))
+---------------------------------------------------------------------------
+ 
+   0 -  INS$1
+         E -  bench_v4
+ 

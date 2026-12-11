@@ -1,0 +1,8 @@
+SQL_ID  6hkt87wz4x71g, child number 0
+                                     
+begin pkg_bench.v1_bulk(:1); end;
+ 
+NOTE: cannot fetch plan for SQL_ID: 6hkt87wz4x71g, CHILD_NUMBER: 0
+      Please verify value of SQL_ID and CHILD_NUMBER; 
+      It could also be that the plan is no longer in cursor cache (check v$sql_plan)
+ 

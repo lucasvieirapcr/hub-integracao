@@ -20,6 +20,9 @@ alternativas consideradas e as consequências (inclusive as ruins).
 | [0013](0013-airflow-local.md) | Airflow 3 local com `LocalExecutor`, num perfil separado do compose | 3 |
 | [0014](0014-airflow-prefect-cron.md) | Airflow em vez de Prefect ou cron | 3 |
 | [0015](0015-marca-dagua-por-ora-rowscn.md) | Marca d'água do ERP e do dw pelo `ORA_ROWSCN` | 3 |
+| [0016](0016-benchmark-em-esquema-separado.md) | Benchmark num esquema separado, com origem simplificada | 4 |
+| [0017](0017-particionamento-mensal-da-fato.md) | Particionamento mensal da fato de itens | 4 |
+| [0018](0018-busca-assincrona-com-limite.md) | Busca assíncrona com limite de concorrência e de requisições | 4 |
 
 ## Modelo
 

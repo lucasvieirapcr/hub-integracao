@@ -1,0 +1,44 @@
+SQL_ID  0pqcf6a1s1vp2, child number 0
+-------------------------------------
+INSERT /*+ append bench_month_part */ INTO FCT_ORDER_LINES_PART SELECT 
+* FROM V_FCT_SOURCE WHERE ORDER_DATE >= :B2 AND ORDER_DATE < :B1
+ 
+Plan hash value: 2195339058
+ 
+-------------------------------------------------------------------------------------------------------------------
+| Id  | Operation                                  | Name                 | Rows  | Bytes | Cost (%CPU)| Time     |
+-------------------------------------------------------------------------------------------------------------------
+|   0 | INSERT STATEMENT                           |                      |       |       | 12793 (100)|          |
+|   1 |  LOAD AS SELECT                            | FCT_ORDER_LINES_PART |       |       |            |          |
+|   2 |   OPTIMIZER STATISTICS GATHERING           |                      | 17677 |  1398K| 12793   (2)| 00:00:01 |
+|*  3 |    FILTER                                  |                      |       |       |            |          |
+|*  4 |     HASH JOIN                              |                      | 17677 |  1398K| 12793   (2)| 00:00:01 |
+|   5 |      TABLE ACCESS FULL                     | DIM_PRODUCT          |  2400 | 19200 |     5   (0)| 00:00:01 |
+|*  6 |      HASH JOIN                             |                      | 17677 |  1260K| 12787   (2)| 00:00:01 |
+|*  7 |       HASH JOIN                            |                      |  4435 |   229K|  4168   (1)| 00:00:01 |
+|*  8 |        HASH JOIN                           |                      |  4438 |   186K|  4146   (1)| 00:00:01 |
+|   9 |         TABLE ACCESS BY INDEX ROWID BATCHED| DIM_DATE             |    32 |   448 |     3   (0)| 00:00:01 |
+|* 10 |          INDEX RANGE SCAN                  | UX_DIM_DATE_FULL     |    32 |       |     2   (0)| 00:00:01 |
+|* 11 |         TABLE ACCESS FULL                  | SRC_ORDERS           |   101K|  2863K|  4142   (1)| 00:00:01 |
+|  12 |        TABLE ACCESS FULL                   | DIM_CUSTOMER         | 20000 |   195K|    22   (0)| 00:00:01 |
+|  13 |       TABLE ACCESS FULL                    | SRC_ORDER_ITEMS      |  9215K|   175M|  8587   (1)| 00:00:01 |
+-------------------------------------------------------------------------------------------------------------------
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   3 - filter(:B1>:B2)
+   4 - access("P"."PRODUCT_ID"="I"."PRODUCT_ID")
+   6 - access("I"."ORDER_ID"="O"."ORDER_ID")
+   7 - access("C"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+   8 - access("D"."FULL_DATE"="O"."ORDER_DATE")
+  10 - access("D"."FULL_DATE">=:B2 AND "D"."FULL_DATE"<:B1)
+  11 - filter(("O"."ORDER_DATE">=:B2 AND "O"."ORDER_DATE"<:B1))
+ 
+Hint Report (identified by operation id / Query Block Name / Object Alias):
+Total hints for statement: 1 (E - Syntax error (1))
+---------------------------------------------------------------------------
+ 
+   0 -  INS$1
+         E -  bench_month_part
+ 
