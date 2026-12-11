@@ -64,3 +64,30 @@ jobs:
           if grep -rlI $'\r' database; then
             echo "Arquivos com CRLF quebram o sqlplus/bash dentro do container" && exit 1
           fi
+
+  plsql:
+    name: Testes utPLSQL (Oracle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Gerar .env de CI
+        run: python scripts/init_env.py
+
+      - name: Subir o Oracle
+        run: docker compose up -d --wait --wait-timeout 900 oracle
+
+      - name: Criar esquemas e packages
+        run: make db-setup
+
+      - name: utPLSQL (ERP e cargas do hub)
+        run: make test-plsql PYTHON=python
+
+      - name: Logs do Oracle em caso de falha
+        if: failure()
+        run: docker compose logs --tail 200 oracle

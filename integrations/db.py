@@ -89,11 +89,35 @@ HUB_TABLES = (
     "hub_int.file_quarantine",
     "hub_int.dead_letter",
     "hub_ops.pipeline_runs",
+    # ELT: fatos antes das dimensões (chaves estrangeiras)
+    "hub_dw.fct_inventory_daily",
+    "hub_dw.fct_payments",
+    "hub_dw.fct_order_items",
+    "hub_dw.fct_orders",
+    "hub_dw.dim_lot",
+    "hub_dw.dim_product",
+    "hub_dw.dim_customer",
+    "hub_dw.dim_date",
+    "hub_dw.load_watermarks",
+    "hub_stg.stg_municipalities",
+    "hub_stg.stg_customers",
+    "hub_stg.stg_products",
+    "hub_stg.stg_lots",
+    "hub_stg.stg_stock",
+    "hub_stg.stg_orders",
+    "hub_stg.stg_order_items",
+    "hub_stg.stg_b2b_orders",
+    "hub_stg.stg_payments",
+    "hub_stg.stg_supplier_prices",
+    "hub_stg.stg_rejects",
+    "hub_stg.load_watermarks",
+    "hub_audit.lineage",
+    "hub_ops.data_quality_results",
 )
 
 
 def reset_hub(conn: Any) -> dict[str, int]:
-    """Apaga os dados do hub (raw, controle e execuções). Só para o ambiente local."""
+    """Apaga os dados do hub (raw, controle, stg, dw e execuções). Só para o ambiente local."""
     deleted: dict[str, int] = {}
     with conn.cursor() as cursor:
         for table in HUB_TABLES:

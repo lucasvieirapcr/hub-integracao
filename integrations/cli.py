@@ -6,6 +6,8 @@ python -m integrations.cli reprocess-dead-letter [--source payments]
 python -m integrations.cli ingest-files
 python -m integrations.cli public-apis
 python -m integrations.cli run-all
+python -m integrations.cli elt [--from 2026-11-01 --to 2026-11-07] [--only stg dw.fct_orders]
+python -m integrations.cli dq
 python -m integrations.cli status
 python -m integrations.cli reset --yes
 """
@@ -21,7 +23,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
-from integrations import api_sync, inbox, public_apis, supplier_files
+from integrations import api_sync, elt, inbox, public_apis, supplier_files
 from integrations.db import connect, fetch_all, reset_hub
 from integrations.http import ApiClient, HttpError, RetryableHttpError
 from integrations.runs import track_run
@@ -135,6 +137,34 @@ STATUS_QUERIES = (
         """,
     ),
     (
+        "Camadas stg e dw (linhas por tabela)",
+        """
+        select 'stg_customers', count(*) from hub_stg.stg_customers union all
+        select 'stg_products', count(*) from hub_stg.stg_products union all
+        select 'stg_orders', count(*) from hub_stg.stg_orders union all
+        select 'stg_b2b_orders', count(*) from hub_stg.stg_b2b_orders union all
+        select 'stg_payments', count(*) from hub_stg.stg_payments union all
+        select 'stg_supplier_prices', count(*) from hub_stg.stg_supplier_prices union all
+        select 'stg_rejects', count(*) from hub_stg.stg_rejects union all
+        select 'dim_customer (versões / atuais)', count(*) || ' / '
+               || count(case when is_current = 'Y' then 1 end) from hub_dw.dim_customer union all
+        select 'fct_orders', count(*) from hub_dw.fct_orders union all
+        select 'fct_order_items', count(*) from hub_dw.fct_order_items union all
+        select 'fct_payments', count(*) from hub_dw.fct_payments union all
+        select 'fct_inventory_daily', count(*) from hub_dw.fct_inventory_daily
+        """,
+    ),
+    (
+        "Qualidade de dados (última verificação)",
+        """
+        select status || ' ' || severity || ' ' || rule_name, 'observado=' || observed_value
+          from hub_ops.data_quality_results
+         where run_id = (select max(run_id) keep (dense_rank last order by checked_at)
+                           from hub_ops.data_quality_results)
+         order by case status when 'FAIL' then 0 else 1 end, severity, rule_name
+        """,
+    ),
+    (
         "Inbox de webhooks (status, eventos, duplicados ignorados)",
         """
         select source || ' ' || status, count(*) || ' eventos, '
@@ -208,10 +238,35 @@ def cmd_status(conn: Any, _: IntegrationSettings, __: argparse.Namespace) -> int
     return 0
 
 
+def _parse_date(value: str | None) -> date | None:
+    return date.fromisoformat(value) if value else None
+
+
+def cmd_elt(conn: Any, _: IntegrationSettings, args: argparse.Namespace) -> int:
+    elt.run_elt(
+        conn,
+        _parse_date(getattr(args, "date_from", None)),
+        _parse_date(getattr(args, "date_to", None)),
+        tuple(getattr(args, "only", None) or ()),
+    )
+    return cmd_dq(conn, _, args)
+
+
+def cmd_dq(conn: Any, _: IntegrationSettings, __: argparse.Namespace) -> int:
+    print("Qualidade de dados")
+    result = elt.run_quality_checks(conn)
+    if result.failed_critical:
+        print(f"{result.failed_critical} regra(s) crítica(s) reprovada(s)", file=sys.stderr)
+        return 1
+    if result.failed_warning:
+        print(f"{result.failed_warning} aviso(s) de qualidade")
+    return 0
+
+
 def cmd_reset(conn: Any, _: IntegrationSettings, args: argparse.Namespace) -> int:
     if not args.yes:
         print("Isto apaga todos os dados do hub (raw, inbox, marcas d'água, quarentena,")
-        print("dead letter e execuções). Rode de novo com --yes para confirmar.")
+        print("dead letter, stg, dw e execuções). Rode de novo com --yes para confirmar.")
         return 1
     deleted = reset_hub(conn)
     print(f"Hub zerado: {sum(deleted.values())} linhas apagadas em {len(deleted)} tabelas")
@@ -241,6 +296,11 @@ def main(argv: list[str] | None = None) -> int:
     reprocess = sub.add_parser("reprocess-dead-letter")
     reprocess.add_argument("--source", choices=["crm", "payments"])
     reprocess.add_argument("--limit", type=int, default=500)
+    elt_parser = sub.add_parser("elt")
+    elt_parser.add_argument("--from", dest="date_from", help="backfill: primeiro dia (ISO)")
+    elt_parser.add_argument("--to", dest="date_to", help="backfill: último dia (ISO)")
+    elt_parser.add_argument("--only", nargs="*", help="ex.: stg dw.fct_orders")
+    sub.add_parser("dq")
     sub.add_parser("reset").add_argument("--yes", action="store_true")
     sub.add_parser("status")
     sub.add_parser("ingest-files")
@@ -256,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
         "ingest-files": cmd_ingest_files,
         "public-apis": cmd_public_apis,
         "run-all": cmd_run_all,
+        "elt": cmd_elt,
+        "dq": cmd_dq,
         "reset": cmd_reset,
         "status": cmd_status,
     }

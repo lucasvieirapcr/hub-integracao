@@ -21,7 +21,9 @@ export CHAOS_CONFIG_PATH := $(CHAOS_FILE)
 
 .DEFAULT_GOAL := help
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
-        lint format typecheck test test-integration clean-volumes \n        sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub
+        lint format typecheck test test-integration clean-volumes \
+        sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub \
+        elt dq
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -54,7 +56,7 @@ utplsql: ## Baixa (com verificação SHA-256) e instala o utPLSQL no Oracle
 	$(COMPOSE) cp .cache/utPLSQL oracle:/tmp/
 	$(COMPOSE) exec -T oracle bash /opt/hub/database/tests/install_utplsql.sh
 
-test-plsql: utplsql ## Roda os testes utPLSQL do ERP
+test-plsql: utplsql ## Roda os testes utPLSQL (ERP e cargas do hub)
 	$(COMPOSE) exec -T oracle bash /opt/hub/database/tests/run_utplsql.sh
 
 seed: db-setup ## Carga histórica do ERP, das APIs e do SFTP (PROFILE=dev|test|benchmark)
@@ -78,14 +80,20 @@ public-apis: ## Séries do Banco Central e municípios do IBGE (com cache)
 integrate: ## Roda todas as integrações em sequência
 	$(PYTHON) -m integrations.cli run-all
 
+elt: ## Carrega stg e dw e roda a qualidade (backfill: FROM=2026-11-01 TO=2026-11-07)
+	$(PYTHON) -m integrations.cli elt $(if $(FROM),--from $(FROM) --to $(TO),)
+
+dq: ## Só as regras de qualidade de dados
+	$(PYTHON) -m integrations.cli dq
+
 supplier-file: ## Envia o arquivo do fornecedor de um dia, mesmo atrasado (DATE=2026-11-05)
 	$(PYTHON) -m simulator.cli $(PROFILE_ARG) supplier-file --date $(DATE) --force
 
 hub-status: ## Resumo do hub: raw, inbox, arquivos, quarentena, dead letter e execuções
 	$(PYTHON) -m integrations.cli status
 
-reset-hub: ## APAGA os dados do hub (raw, inbox, marcas d'água). YES=1 pula a confirmação.
-	@$(BOOTSTRAP_PY) scripts/make_tools.py confirm "Isto apaga todos os dados do hub (hub_raw, hub_int, hub_ops)."
+reset-hub: ## APAGA os dados do hub (raw, inbox, marcas d'água, stg, dw). YES=1 pula a confirmação.
+	@$(BOOTSTRAP_PY) scripts/make_tools.py confirm "Isto apaga todos os dados do hub (hub_raw, hub_int, hub_stg, hub_dw, hub_ops)."
 	$(PYTHON) -m integrations.cli reset --yes
 
 lint: ## ruff (lint + formatação) e mypy
