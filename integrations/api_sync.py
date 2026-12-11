@@ -12,6 +12,7 @@ from integrations.db import RawRecord, fetch_one, insert_raw, send_to_dead_lette
 from integrations.http import ApiClient, HttpError, RetryableHttpError
 from integrations.models import B2bOrder, B2bProduct, CrmCustomer, Payment
 from integrations.runs import Run
+from integrations.settings import IntegrationSettings
 
 # Releitura de segurança: registros gravados na origem no mesmo segundo da última leitura.
 WATERMARK_OVERLAP = timedelta(minutes=5)
@@ -37,6 +38,29 @@ TARGETS = (
     SyncTarget("crm", "customers", "/v1/customers", "customer_code", "crm_customers", CrmCustomer),
     SyncTarget("payments", "payments", "/v1/payments", "payment_id", "payments", Payment),
 )
+
+
+def client_for(settings: IntegrationSettings, source: str) -> ApiClient:
+    base_url, token, per_minute = {
+        "b2b_store": (
+            settings.b2b_base_url,
+            settings.b2b_api_token,
+            settings.b2b_rate_limit_per_minute,
+        ),
+        "crm": (settings.crm_base_url, settings.crm_api_token, settings.crm_rate_limit_per_minute),
+        "payments": (
+            settings.payments_base_url,
+            settings.payments_api_token,
+            settings.payments_rate_limit_per_minute,
+        ),
+    }[source]
+    # fica um pouco abaixo do limite da origem para sobrar folga
+    return ApiClient(
+        base_url,
+        token=token.get_secret_value(),
+        per_minute=max(1, int(per_minute * 0.9)),
+        max_attempts=settings.http_max_attempts,
+    )
 
 
 def read_watermark(conn: Any, target: SyncTarget) -> datetime | None:

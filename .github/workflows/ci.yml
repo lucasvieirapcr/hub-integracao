@@ -91,3 +91,20 @@ jobs:
       - name: Logs do Oracle em caso de falha
         if: failure()
         run: docker compose logs --tail 200 oracle
+
+  dags:
+    name: DAGs do Airflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Gerar .env de CI
+        run: python scripts/init_env.py
+
+      - name: Carregar as DAGs na imagem do Airflow
+        run: make test-dags
