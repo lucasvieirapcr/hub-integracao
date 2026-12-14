@@ -23,6 +23,9 @@ alternativas consideradas e as consequências (inclusive as ruins).
 | [0016](0016-benchmark-em-esquema-separado.md) | Benchmark num esquema separado, com origem simplificada | 4 |
 | [0017](0017-particionamento-mensal-da-fato.md) | Particionamento mensal da fato de itens | 4 |
 | [0018](0018-busca-assincrona-com-limite.md) | Busca assíncrona com limite de concorrência e de requisições | 4 |
+| [0019](0019-rotinas-analiticas-em-tabelas-com-merge.md) | Rotinas analíticas gravadas em tabelas com `MERGE` | 5 |
+| [0020](0020-conciliacao-com-ciclo-de-vida.md) | Conciliação como divergências abertas e resolvidas | 5 |
+| [0021](0021-relatorio-por-email-com-sla.md) | Relatório por e-mail (Mailpit local) com SLA registrado no banco | 5 |
 
 ## Modelo
 

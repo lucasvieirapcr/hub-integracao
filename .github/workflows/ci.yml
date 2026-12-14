@@ -34,10 +34,10 @@ jobs:
         run: ruff format --check .
 
       - name: Mypy
-        run: mypy simulator source_systems integrations scripts
+        run: mypy simulator source_systems integrations benchmark analytics scripts
 
       - name: Pytest
-        run: pytest --cov=simulator --cov=source_systems --cov=integrations --cov-report=term-missing
+        run: pytest --cov=simulator --cov=source_systems --cov=integrations --cov=analytics --cov-report=term-missing
 
   containers:
     name: Compose e imagem das APIs

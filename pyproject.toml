@@ -19,6 +19,7 @@ dependencies = [
     "oracledb>=2.5,<27",
     "paramiko>=3.5,<6",
     "tenacity>=9,<10",
+    "tzdata>=2024.1",  # fusos horários no Windows (o SLA é às 7h de Brasília)
 ]
 
 [project.optional-dependencies]
@@ -32,7 +33,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["simulator*", "source_systems*", "integrations*", "benchmark*"]
+include = ["simulator*", "source_systems*", "integrations*", "benchmark*", "analytics*"]
 
 [tool.setuptools.package-data]
 simulator = ["*.yaml"]

@@ -17,7 +17,7 @@ deixa os dados prontos para análise.
 | 2 | Integrações: APIs, webhooks, SFTP, APIs públicas | concluída |
 | 3 | ELT, PL/SQL e orquestração (Airflow) | concluída |
 | 4 | Gargalos e otimização com benchmark | concluída |
-| 5 | Rotinas analíticas e observabilidade | - |
+| 5 | Rotinas analíticas e observabilidade | rotinas e relatório prontos; painéis e alertas em andamento |
 | 6 | Nuvem, base para IA e acabamento | - |
 
 ## Arquitetura
@@ -32,11 +32,16 @@ Loja B2B (REST)   CRM (webhooks)   Pagamentos (webhooks)   Fornecedor (SFTP/CSV)
                                                 ▼
                      Oracle: hub_raw (JSON, uma linha por versão) ──► hub_stg ──► hub_dw
                      hub_int: inbox, estado, marcas d'água, quarentena, dead letter
-                     hub_ops: pipeline_runs
+                     hub_ops: pipeline_runs, report_deliveries (SLA)
+                                                ▼
+                     hub_analytics: fechamento diário, conciliação, validade
+                                                ▼
+                     relatório gerencial (e-mail HTML até as 7h; Mailpit local)
 ```
 
 As origens mandam tudo para a `hub_raw`, os packages PL/SQL levam os dados para a `hub_stg`
-e o `hub_dw`, e o Airflow agenda e acompanha tudo. Os painéis vêm na Fase 5.
+e o `hub_dw`, as rotinas de `hub_analytics` fecham o dia e o relatório sai por e-mail. O
+Airflow agenda e acompanha tudo.
 
 ## Fase 2: integrações
 
@@ -96,7 +101,7 @@ Usuário `admin`; a senha sai em `make airflow-password`.
 
 | DAG | Quando | O que faz |
 |---|---|---|
-| `hub_integracao_diaria` | todo dia às 6h | Ingestão em paralelo (uma tarefa por API, SFTP, inbox, BCB, IBGE) → stg em paralelo → dw respeitando dimensões antes dos fatos → regras de qualidade. |
+| `hub_integracao_diaria` | todo dia às 6h UTC (3h de Brasília) | Ingestão em paralelo (uma tarefa por API, SFTP, inbox, BCB, IBGE) → stg em paralelo → dw respeitando dimensões antes dos fatos → regras de qualidade → rotinas analíticas → relatório gerencial. |
 | `hub_reprocessamento_elt` | manual, com `date_from` e `date_to` | Refaz stg e dw do intervalo sem mexer nas marcas d'água. |
 
 As tarefas só chamam `integrations/orchestration.py`; a mesma lógica roda pela CLI sem o
@@ -126,6 +131,35 @@ Decisões nos ADRs [0016](docs/adr/0016-benchmark-em-esquema-separado.md),
 [0017](docs/adr/0017-particionamento-mensal-da-fato.md) e
 [0018](docs/adr/0018-busca-assincrona-com-limite.md).
 
+## Fase 5: rotinas analíticas e relatório gerencial
+
+Três rotinas em PL/SQL (`database/analytics/`) leem o dw e gravam tabelas em
+`hub_analytics` com `MERGE`. Rodar de novo o mesmo dia não grava nada.
+
+| Rotina | O que entrega |
+|---|---|
+| Fechamento diário | Pedidos, unidades e valor por dia, canal, região/UF e categoria, separando cancelados. Recalcula os últimos 7 dias, porque cancelamentos chegam atrasados. |
+| Conciliação | Divergências pedido x pagamento x nota, cada uma com data da primeira detecção e da resolução: pago na loja e ausente no ERP, pedido sem pagamento, valor diferente, faturado com pagamento recusado, estorno com nota ativa, pedido sem nota no prazo. |
+| Validade | Lotes com saldo vencidos ou vencendo em 30, 60 e 90 dias, com o valor em estoque. |
+
+O relatório gerencial é a última tarefa da DAG diária. Sai em HTML (tabelas e gráfico de
+barras que funciona em qualquer cliente de e-mail) e em texto puro. Também vai para o Slack
+ou o Teams, se houver webhook no `.env`. Localmente o e-mail cai no **Mailpit**
+(http://localhost:8025), sem sair da máquina. Cada envio fica em `hub_ops.report_deliveries`
+com o prazo das 7h de Brasília e se foi cumprido. O envio é um por dia: reenviar exige
+`FORCE=1` e não muda o horário que conta para o SLA.
+
+```bash
+make analytics            # fechamento, conciliação e validade (FROM/TO para um intervalo)
+make report               # relatório do dia no Mailpit; FORCE=1 reenvia
+```
+
+Medindo a primeira versão, o fechamento levava 90 s por causa de um `NOT EXISTS`
+correlacionado. Reescrito como anti-join, caiu para 0,16 s (detalhes no ADR 0019). Decisões
+nos ADRs [0019](docs/adr/0019-rotinas-analiticas-em-tabelas-com-merge.md),
+[0020](docs/adr/0020-conciliacao-com-ciclo-de-vida.md) e
+[0021](docs/adr/0021-relatorio-por-email-com-sla.md).
+
 ## Mapa vaga × projeto
 
 | Requisito (Analista de Automação de Dados) | Onde aparece | Fase |
@@ -134,6 +168,7 @@ Decisões nos ADRs [0016](docs/adr/0016-benchmark-em-esquema-separado.md),
 | ETL/ELT eficiente | carga incremental e idempotente na raw, na `stg` e no `dw` | 2, 3 |
 | Consultas e rotinas em bancos relacionais | `database/` (packages do ERP, `MERGE`, inbox com `SKIP LOCKED`) | 1, 2 |
 | Gargalos e soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | 4 |
+| Rotinas analíticas automatizadas e relatórios | `hub_analytics` (fechamento, conciliação, validade), relatório por e-mail com SLA | 5 |
 | Modernização e suporte a IA | `ai_ready/`, dicionário, linhagem, `VECTOR` | 6 |
 | Python para dados, automações e APIs | `simulator/`, `integrations/`, FastAPI | 1, 2 |
 | SQL e PL/SQL | packages, `MERGE`, `BULK COLLECT`/`FORALL`, SCD 2, transação autônoma, utPLSQL | 1, 3 |
@@ -162,6 +197,8 @@ make seed         # cria os esquemas, zera e recarrega ERP, APIs e SFTP (~1 ano)
 make reset-hub    # zera o hub (raw, inbox, marcas d'água); pede 'sim'
 make integrate    # APIs, arquivos do SFTP, inbox de webhooks e APIs públicas
 make elt          # raw/ERP -> stg -> dw e regras de qualidade
+make analytics    # fechamento diário, conciliação e validade
+make report       # relatório gerencial no Mailpit (http://localhost:8025)
 make hub-status   # resumo do que entrou no hub
 ```
 
@@ -259,9 +296,9 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 | Comando | O que roda |
 |---|---|
 | `make lint` | ruff e mypy estrito |
-| `make test` | 86 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos e cache |
+| `make test` | 112 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos, cache, prazo do SLA e montagem do relatório |
 | `make test-dags` | carrega as DAGs na imagem do Airflow e confere dependências, pools e novas tentativas |
-| `make test-plsql` | utPLSQL dos packages do ERP e das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, pedido com data atrasada, linhagem, qualidade) |
+| `make test-plsql` | utPLSQL dos packages do ERP, das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, pedido com data atrasada, linhagem, qualidade) e das rotinas analíticas (cancelados, idempotência, prazos e resolução das divergências, faixas de validade) |
 | `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`); benchmark no perfil `test` conferindo que todas as versões chegam ao mesmo resultado (pula se a origem grande estiver carregada) |
 
 ## Estrutura
@@ -271,9 +308,10 @@ simulator/         dados sintéticos, carga do ERP, simulação diária, caos
 source_systems/    APIs simuladas (b2b_store, crm, payments)
 integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, ELT, CLI
 benchmark/         geração da origem grande e medição das versões da carga (Fase 4)
+analytics/         rotinas analíticas, relatório gerencial e envio com SLA (Fase 5)
 dags/              DAGs do Airflow
 orchestration/     imagem do Airflow com o pacote do hub
-database/          usuários, ERP, raw/int/stg/dw/ops, log de erros, linhagem, testes utPLSQL
+database/          usuários, ERP, raw/int/stg/dw/ops/analytics, log de erros, linhagem, testes utPLSQL
 scripts/           .env local, utPLSQL, apoio ao Makefile
 tests/             unit/ e integration/
 docs/adr/          decisões de arquitetura

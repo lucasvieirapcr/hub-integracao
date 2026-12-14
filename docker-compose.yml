@@ -49,6 +49,10 @@ x-airflow: &airflow
     SFTP_USER: ${SFTP_USER:-fornecedor}
     SFTP_PASSWORD: ${SFTP_PASSWORD:?defina SFTP_PASSWORD no .env}
     PUBLIC_API_CACHE_DIR: /opt/airflow/cache
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    REPORT_TO: ${REPORT_TO:-diretoria@distribuidora-exemplo.test}
+    REPORT_WEBHOOK_URL: ${REPORT_WEBHOOK_URL:-}
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - airflow-logs:/opt/airflow/logs
@@ -169,6 +173,17 @@ services:
     depends_on:
       oracle:
         condition: service_healthy
+    restart: unless-stopped
+
+  # Caixa de e-mail local para o relatório gerencial: SMTP na 1025 e leitura em
+  # http://localhost:8025. Nada sai da máquina.
+  mailpit:
+    image: axllent/mailpit:v1.27
+    environment:
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
     restart: unless-stopped
 
   # --- Airflow (perfil "airflow": make airflow-up) ---------------------------------

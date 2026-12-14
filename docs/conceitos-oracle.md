@@ -235,3 +235,31 @@ origem e depois de criar os índices.
 Um único arquivo de dados que pode crescer muito, em vez de vários de até 32 GB. Simples
 para um esquema de teste que cresce e some; o benchmark fica isolado na tablespace `bench`
 (ADR 0016).
+
+## Fase 5
+
+### Função privada do package dentro de SQL
+Uma função declarada só no corpo do package (privada) pode ser chamada no PL/SQL, mas não
+dentro de um comando SQL do mesmo package (`PLS-00231`). O SQL é executado pelo motor SQL,
+que só enxerga o que está na especificação. Saídas: publicar a função na especificação
+(como `region_of`) ou calcular o valor antes, numa variável, e usá-la como bind (como as
+chaves de data em `pkg_analytics`). A variável ainda evita chamar a função uma vez por
+linha.
+
+### `MERGE` que só grava o que mudou
+`when matched then update set ... where t.valor <> s.valor`: a linha só é atualizada quando
+algum valor mudou. Rodar a rotina de novo grava zero linhas, o que deixa barato reexecutar e
+fácil testar a idempotência (`sql%rowcount = 0`).
+
+### `NOT EXISTS` correlacionado × `NOT IN` com anti-join
+O `delete` das combinações antigas do fechamento primeiro usava `NOT EXISTS` com uma
+subconsulta que juntava itens, pedidos, clientes e produtos para cada linha da tabela.
+Levava 90 s. Reescrito como `(colunas) not in (select ...)`, o otimizador lê o intervalo uma
+vez e faz um hash anti-join: 0,16 s. Atenção: `NOT IN` com algum nulo na subconsulta não
+devolve nada; aqui as colunas usam `nvl`, então nunca são nulas.
+
+### Divergência com ciclo de vida
+Chave estável por problema + `MERGE` para abrir ou manter + `update` para fechar o que não
+apareceu na execução atual. É o mesmo desenho de um SCD, aplicado a problemas: dá para saber
+quando cada um começou, quando terminou e quantos estão abertos agora.
+

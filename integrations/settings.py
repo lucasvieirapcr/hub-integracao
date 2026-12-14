@@ -43,9 +43,25 @@ class IntegrationSettings(BaseSettings):
     bcb_series: str = "1,432,433"
     bcb_days: int = 400
 
+    # Relatório gerencial (Fase 5). Localmente o SMTP é o Mailpit: nada sai da máquina.
+    smtp_host: str = "127.0.0.1"
+    smtp_port: int = 1025
+    smtp_user: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_starttls: bool = False
+    report_from: str = "relatorios@distribuidora-exemplo.test"
+    report_to: str = "diretoria@distribuidora-exemplo.test"
+    report_webhook_url: SecretStr = SecretStr("")
+    report_deadline_hour: int = 7
+    report_timezone: str = "America/Sao_Paulo"
+
     @property
     def oracle_dsn(self) -> str:
         return f"{self.oracle_host}:{self.oracle_port}/{self.oracle_service}"
+
+    @property
+    def report_recipients(self) -> list[str]:
+        return [address.strip() for address in self.report_to.split(",") if address.strip()]
 
     @property
     def bcb_series_codes(self) -> list[int]:
