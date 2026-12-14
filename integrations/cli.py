@@ -131,19 +131,19 @@ STATUS_QUERIES = (
     (
         "Camadas stg e dw (linhas por tabela)",
         """
-        select 'stg_customers', count(*) from hub_stg.stg_customers union all
-        select 'stg_products', count(*) from hub_stg.stg_products union all
-        select 'stg_orders', count(*) from hub_stg.stg_orders union all
-        select 'stg_b2b_orders', count(*) from hub_stg.stg_b2b_orders union all
-        select 'stg_payments', count(*) from hub_stg.stg_payments union all
-        select 'stg_supplier_prices', count(*) from hub_stg.stg_supplier_prices union all
-        select 'stg_rejects', count(*) from hub_stg.stg_rejects union all
+        select 'stg_customers', to_char(count(*)) from hub_stg.stg_customers union all
+        select 'stg_products', to_char(count(*)) from hub_stg.stg_products union all
+        select 'stg_orders', to_char(count(*)) from hub_stg.stg_orders union all
+        select 'stg_b2b_orders', to_char(count(*)) from hub_stg.stg_b2b_orders union all
+        select 'stg_payments', to_char(count(*)) from hub_stg.stg_payments union all
+        select 'stg_supplier_prices', to_char(count(*)) from hub_stg.stg_supplier_prices union all
+        select 'stg_rejects', to_char(count(*)) from hub_stg.stg_rejects union all
         select 'dim_customer (versões / atuais)', count(*) || ' / '
                || count(case when is_current = 'Y' then 1 end) from hub_dw.dim_customer union all
-        select 'fct_orders', count(*) from hub_dw.fct_orders union all
-        select 'fct_order_items', count(*) from hub_dw.fct_order_items union all
-        select 'fct_payments', count(*) from hub_dw.fct_payments union all
-        select 'fct_inventory_daily', count(*) from hub_dw.fct_inventory_daily
+        select 'fct_orders', to_char(count(*)) from hub_dw.fct_orders union all
+        select 'fct_order_items', to_char(count(*)) from hub_dw.fct_order_items union all
+        select 'fct_payments', to_char(count(*)) from hub_dw.fct_payments union all
+        select 'fct_inventory_daily', to_char(count(*)) from hub_dw.fct_inventory_daily
         """,
     ),
     (
