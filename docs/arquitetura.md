@@ -39,7 +39,8 @@ flowchart LR
     RAW --> STG --> DW --> AN --> AI
     DW --> AI
     AN --> REL[Relatório por e-mail<br/>até as 7h]
-    AIRFLOW{Airflow} -.agenda.-> SYNC & FILES & STG & DW & AN & REL
+    AIRFLOW{{Airflow}} -.agenda.-> Integracao
+    AIRFLOW -.agenda.-> Oracle
     OPS --> EXP[exporter] --> PROM[Prometheus] --> GRAF[Grafana]
     PROM --> ALERT[Alertmanager] --> MAIL[e-mail]
 ```
