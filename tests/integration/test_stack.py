@@ -10,6 +10,9 @@ import httpx
 import paramiko
 import pytest
 
+from integrations.db import connect as hub_connect
+from integrations.db import reset_hub
+from integrations.settings import IntegrationSettings
 from simulator.activity import ActivityGenerator
 from simulator.chaos import ChaosLedger, ErpChaos
 from simulator.erp_loader import connect, seed_erp
@@ -47,6 +50,13 @@ def connection(settings: HostSettings) -> Iterator[Any]:
     )
     yield conn
     conn.close()
+    # O ERP voltou ao perfil test: sem zerar o hub, a próxima carga incremental compara o
+    # dw antigo com o ERP novo e a qualidade reprova (é o mesmo `make reset-hub` do seed).
+    hub = hub_connect(IntegrationSettings())
+    try:
+        reset_hub(hub)
+    finally:
+        hub.close()
 
 
 def _fingerprint(conn: Any) -> tuple[Any, ...]:

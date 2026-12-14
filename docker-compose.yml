@@ -53,6 +53,11 @@ x-airflow: &airflow
     SMTP_PORT: "1025"
     REPORT_TO: ${REPORT_TO:-diretoria@distribuidora-exemplo.test}
     REPORT_WEBHOOK_URL: ${REPORT_WEBHOOK_URL:-}
+    # métricas do próprio Airflow (tarefas, duração das DAGs, scheduler) via statsd
+    AIRFLOW__METRICS__STATSD_ON: "True"
+    AIRFLOW__METRICS__STATSD_HOST: statsd-exporter
+    AIRFLOW__METRICS__STATSD_PORT: "9125"
+    AIRFLOW__METRICS__STATSD_PREFIX: airflow
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - airflow-logs:/opt/airflow/logs
@@ -252,6 +257,83 @@ services:
       airflow-init:
         condition: service_completed_successfully
 
+  # --- Observabilidade (perfil "observability": make observability-up) ------------
+  # statsd-exporter também sobe com o Airflow: ele manda métricas por UDP mesmo sem o
+  # Prometheus no ar, e o nome precisa existir na rede.
+  statsd-exporter:
+    profiles: ["airflow", "observability"]
+    image: prom/statsd-exporter:v0.28.0
+    command: ["--statsd.mapping-config=/etc/statsd/mapping.yml"]
+    volumes:
+      - ./observability/statsd/mapping.yml:/etc/statsd/mapping.yml:ro
+    restart: unless-stopped
+
+  hub-exporter:
+    profiles: ["observability"]
+    image: hub-de-integracao/webhook-receiver:local
+    build:
+      context: .
+      dockerfile: integrations/Dockerfile
+    command: ["python", "-m", "observability.exporter"]
+    environment:
+      ORACLE_HOST: oracle
+      ORACLE_SERVICE: ${ORACLE_SERVICE:-FREEPDB1}
+      HUB_DB_PASSWORD: ${HUB_DB_PASSWORD:?defina HUB_DB_PASSWORD no .env}
+      REPORT_DEADLINE_HOUR: ${REPORT_DEADLINE_HOUR:-7}
+      REPORT_TIMEZONE: ${REPORT_TIMEZONE:-America/Sao_Paulo}
+    ports:
+      - "${HUB_EXPORTER_PORT:-9500}:9500"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9500/metrics', timeout=5)"]
+      interval: 15s
+      timeout: 10s
+      retries: 6
+    depends_on:
+      oracle:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prometheus:
+    profiles: ["observability"]
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=30d
+      - --web.enable-lifecycle
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    restart: unless-stopped
+
+  alertmanager:
+    profiles: ["observability"]
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    volumes:
+      - ./observability/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "${ALERTMANAGER_PORT:-9093}:9093"
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["observability"]
+    image: grafana/grafana:12.1.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?defina GRAFANA_ADMIN_PASSWORD no .env (make env)}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pipelines.json
+      GF_USERS_DEFAULT_LANGUAGE: pt-BR
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+    restart: unless-stopped
+
 volumes:
   oracle-data:
   sftp-data:
@@ -262,3 +344,5 @@ volumes:
   airflow-logs:
   airflow-auth:
   airflow-cache:
+  prometheus-data:
+  grafana-data:

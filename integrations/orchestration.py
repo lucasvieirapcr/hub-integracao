@@ -16,7 +16,7 @@ from analytics import delivery, routines
 from integrations import api_sync, elt, inbox, public_apis, supplier_files
 from integrations.db import connect
 from integrations.http import ApiClient
-from integrations.runs import Run, track_run
+from integrations.runs import Run, recording_calls, track_run
 from integrations.settings import IntegrationSettings
 
 PIPELINE = "integrations"
@@ -59,6 +59,7 @@ def sync_target(name: str, settings: IntegrationSettings | None = None) -> dict[
         _connection(settings) as (conn, cfg),
         api_sync.client_for(cfg, target.source) as client,
         track_run(conn, PIPELINE, f"sync.{target.name}") as run,
+        recording_calls(conn, run, target.source, client),
     ):
         api_sync.sync_target(conn, client, target, run, page_size=cfg.page_size)
     return _summary(run)
@@ -88,6 +89,7 @@ def public_api(source: str, settings: IntegrationSettings | None = None) -> dict
         _connection(settings) as (conn, cfg),
         ApiClient(base_url, per_minute=public_apis.PUBLIC_PER_MINUTE) as client,
         track_run(conn, PIPELINE, f"public_apis.{source}") as run,
+        recording_calls(conn, run, source, client),
     ):
         cache = public_apis.FileCache(cfg.public_api_cache_dir)
         if source == "bcb":

@@ -17,7 +17,7 @@ deixa os dados prontos para análise.
 | 2 | Integrações: APIs, webhooks, SFTP, APIs públicas | concluída |
 | 3 | ELT, PL/SQL e orquestração (Airflow) | concluída |
 | 4 | Gargalos e otimização com benchmark | concluída |
-| 5 | Rotinas analíticas e observabilidade | rotinas e relatório prontos; painéis e alertas em andamento |
+| 5 | Rotinas analíticas e observabilidade | concluída |
 | 6 | Nuvem, base para IA e acabamento | - |
 
 ## Arquitetura
@@ -160,6 +160,32 @@ nos ADRs [0019](docs/adr/0019-rotinas-analiticas-em-tabelas-com-merge.md),
 [0020](docs/adr/0020-conciliacao-com-ciclo-de-vida.md) e
 [0021](docs/adr/0021-relatorio-por-email-com-sla.md).
 
+### Observabilidade: painéis, alertas e caos medido
+
+```bash
+make observability-up     # exporter, Prometheus, Alertmanager e Grafana (perfil "observability")
+make test-alerts          # testa as regras de alerta com promtool
+make chaos-eval DAYS=7    # liga todas as falhas, roda o hub e mede o que foi percebido
+```
+
+Um exporter (`observability/exporter.py`) lê as tabelas de operação no Oracle a cada 30 s
+com um usuário só de leitura e expõe métricas para o Prometheus. O Airflow manda as dele por
+statsd. No **Grafana** (http://localhost:3000) há quatro painéis: pipelines e SLA do
+relatório, integrações (chamadas por código HTTP, latência, 429, inbox, dead letter),
+arquivos do fornecedor e qualidade/conciliação/validade.
+
+Oito alertas, com teste do `promtool`, chegam por e-mail no Mailpit: etapa com falha, SLA
+das 7h perdido, regra crítica de qualidade reprovada, arquivo do fornecedor há mais de 26 h,
+dead letter acima do limite, divergência crítica na conciliação, excesso de 429 e exporter
+sem acesso ao banco. Cada um tem uma seção no [runbook](docs/runbook.md) com o que fazer.
+
+O `make chaos-eval` cruza o gabarito do caos com o que o hub registrou. Na última rodada
+(7 dias), **71 de 71 falhas avaliáveis foram percebidas, sem falso alarme**
+([resultado](docs/avaliacao_caos.md)). Decisões nos ADRs
+[0022](docs/adr/0022-exporter-lendo-o-oracle.md),
+[0023](docs/adr/0023-alertas-e-paineis-versionados.md) e
+[0024](docs/adr/0024-avaliacao-da-deteccao-com-gabarito.md).
+
 ## Mapa vaga × projeto
 
 | Requisito (Analista de Automação de Dados) | Onde aparece | Fase |
@@ -169,6 +195,7 @@ nos ADRs [0019](docs/adr/0019-rotinas-analiticas-em-tabelas-com-merge.md),
 | Consultas e rotinas em bancos relacionais | `database/` (packages do ERP, `MERGE`, inbox com `SKIP LOCKED`) | 1, 2 |
 | Gargalos e soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | 4 |
 | Rotinas analíticas automatizadas e relatórios | `hub_analytics` (fechamento, conciliação, validade), relatório por e-mail com SLA | 5 |
+| Monitoramento e sustentação | Prometheus, Grafana, alertas testados, runbook, `make chaos-eval` | 5 |
 | Modernização e suporte a IA | `ai_ready/`, dicionário, linhagem, `VECTOR` | 6 |
 | Python para dados, automações e APIs | `simulator/`, `integrations/`, FastAPI | 1, 2 |
 | SQL e PL/SQL | packages, `MERGE`, `BULK COLLECT`/`FORALL`, SCD 2, transação autônoma, utPLSQL | 1, 3 |
@@ -179,7 +206,7 @@ nos ADRs [0019](docs/adr/0019-rotinas-analiticas-em-tabelas-com-merge.md),
 ## Requisitos
 
 - Docker Desktop com WSL2 (Windows) e 8 GB de memória para o Docker. O Oracle usa de 2,5 a 3 GB.
-- Uns 10 GB de disco livre (mais uns 3 GB para a imagem do Airflow). O Airflow soma perto de 1,5 GB de memória e só sobe com `make airflow-up`.
+- Uns 10 GB de disco livre (mais uns 3 GB para a imagem do Airflow). O Airflow soma perto de 1,5 GB de memória e só sobe com `make airflow-up`. A observabilidade soma uns 500 MB e só sobe com `make observability-up`.
 - Python 3.12 e GNU Make (`winget install ezwinports.make` no Windows).
 
 O Oracle Free limita o banco a 2 threads, 2 GB de RAM e 12 GB de dados
@@ -296,7 +323,8 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 | Comando | O que roda |
 |---|---|
 | `make lint` | ruff e mypy estrito |
-| `make test` | 112 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos, cache, prazo do SLA e montagem do relatório |
+| `make test` | 123 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos, cache, prazo do SLA, montagem do relatório, métricas do exporter e pontuação do caos |
+| `make test-alerts` | regras de alerta com `promtool` e configuração do Alertmanager |
 | `make test-dags` | carrega as DAGs na imagem do Airflow e confere dependências, pools e novas tentativas |
 | `make test-plsql` | utPLSQL dos packages do ERP, das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, pedido com data atrasada, linhagem, qualidade) e das rotinas analíticas (cancelados, idempotência, prazos e resolução das divergências, faixas de validade) |
 | `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`); benchmark no perfil `test` conferindo que todas as versões chegam ao mesmo resultado (pula se a origem grande estiver carregada) |
@@ -309,10 +337,12 @@ source_systems/    APIs simuladas (b2b_store, crm, payments)
 integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs públicas, ELT, CLI
 benchmark/         geração da origem grande e medição das versões da carga (Fase 4)
 analytics/         rotinas analíticas, relatório gerencial e envio com SLA (Fase 5)
+observability/     exporter, Prometheus, alertas, Alertmanager, painéis do Grafana, avaliação do caos
 dags/              DAGs do Airflow
 orchestration/     imagem do Airflow com o pacote do hub
 database/          usuários, ERP, raw/int/stg/dw/ops/analytics, log de erros, linhagem, testes utPLSQL
 scripts/           .env local, utPLSQL, apoio ao Makefile
 tests/             unit/ e integration/
 docs/adr/          decisões de arquitetura
+docs/runbook.md    o que fazer em cada alerta
 ```

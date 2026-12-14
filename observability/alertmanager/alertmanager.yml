@@ -1,0 +1,29 @@
+# Alertas por e-mail para o Mailpit (http://localhost:8025): nada sai da máquina.
+# Em produção, trocar o smarthost e o destinatário (ou um receiver de Slack/Teams).
+global:
+  smtp_smarthost: mailpit:1025
+  smtp_from: alertas@distribuidora-exemplo.test
+  smtp_require_tls: false
+
+route:
+  receiver: operacao
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: operacao
+      repeat_interval: 1h
+
+receivers:
+  - name: operacao
+    email_configs:
+      - to: operacao@distribuidora-exemplo.test
+        send_resolved: true
+
+# Alerta crítico ativo cala o aviso do mesmo pipeline/etapa.
+inhibit_rules:
+  - source_matchers: [severity="critical"]
+    target_matchers: [severity="warning"]
+    equal: [pipeline, step]

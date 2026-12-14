@@ -263,3 +263,21 @@ Chave estável por problema + `MERGE` para abrir ou manter + `update` para fecha
 apareceu na execução atual. É o mesmo desenho de um SCD, aplicado a problemas: dá para saber
 quando cada um começou, quando terminou e quantos estão abertos agora.
 
+### Usuário só de leitura para monitoramento
+O exporter conecta como `hub_monitor`, que tem `create session` e `select` em uma lista
+fechada de tabelas, sem `select any table`. Se a senha vazar, ninguém grava nem lê o ERP com
+ela. Em produção, o mesmo papel caberia num perfil (`create profile`) com limite de sessões,
+para o monitoramento nunca disputar conexões com a carga.
+
+### Última linha por grupo com `row_number()`
+"Qual foi a última execução de cada etapa" sai numa passada só:
+`row_number() over (partition by pipeline, step order by started_at desc)` numera as linhas
+de cada etapa e o `where rn = 1` fica com a mais recente. Evita o `max()` seguido de join na
+mesma tabela.
+
+### Intervalo entre timestamps em segundos
+`finished_at - started_at` entre dois `timestamp` devolve um `interval day to second`, não
+um número. Para virar segundos: `extract(day ...) * 86400 + extract(hour ...) * 3600 +
+extract(minute ...) * 60 + extract(second ...)`. Com `date`, a subtração já devolve dias
+(número), e basta multiplicar por 86400.
+

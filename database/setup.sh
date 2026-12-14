@@ -83,6 +83,12 @@ alter session set current_schema = hub_ops;
 alter session set current_schema = sys;
 @admin/08_grants_analytics.sql
 
+prompt == hub_monitor: leitura para o exporter do Prometheus
+alter session set current_schema = hub_ops;
+@ops/05_integration_calls.sql
+alter session set current_schema = sys;
+@admin/09_monitor.sql
+
 prompt == hub_bench: benchmark da Fase 4
 @admin/06_bench.sql
 alter session set current_schema = hub_bench;

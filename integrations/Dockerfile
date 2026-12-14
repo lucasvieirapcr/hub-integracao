@@ -1,4 +1,4 @@
-# Receptor de webhooks do hub.
+# Receptor de webhooks e exporter do Prometheus do hub.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -14,6 +14,8 @@ COPY pyproject.toml README.md ./
 COPY simulator ./simulator
 COPY source_systems ./source_systems
 COPY integrations ./integrations
+COPY analytics ./analytics
+COPY observability ./observability
 RUN pip install .
 
 USER app

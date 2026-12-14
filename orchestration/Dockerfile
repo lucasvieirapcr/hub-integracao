@@ -10,6 +10,7 @@ COPY --chown=airflow:root simulator /opt/hub/simulator
 COPY --chown=airflow:root source_systems /opt/hub/source_systems
 COPY --chown=airflow:root integrations /opt/hub/integrations
 COPY --chown=airflow:root analytics /opt/hub/analytics
+COPY --chown=airflow:root observability /opt/hub/observability
 
 # Fixar a versão do Airflow evita que as dependências do hub troquem a dele.
 # O pytest é só para o teste das DAGs (make test-dags).

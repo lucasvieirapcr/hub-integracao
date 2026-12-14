@@ -39,10 +39,21 @@ def settings() -> IntegrationSettings:
     return IntegrationSettings()
 
 
+def _remove_test_customers(connection: Any) -> None:
+    # Os webhooks de teste mandam clientes TEST-* só com parte do cadastro; se ficarem na
+    # raw, a próxima carga da stg falha (legal_name obrigatório).
+    with connection.cursor() as cursor:
+        cursor.execute("delete from hub_raw.crm_customers where source_id like 'TEST-%'")
+        cursor.execute("delete from hub_int.entity_state where entity_id like 'TEST-%'")
+    connection.commit()
+
+
 @pytest.fixture(scope="module")
 def conn(settings: IntegrationSettings) -> Iterator[Any]:
     connection = connect(settings)
+    _remove_test_customers(connection)
     yield connection
+    _remove_test_customers(connection)
     connection.close()
 
 
