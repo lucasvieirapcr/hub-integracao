@@ -1,0 +1,32 @@
+# Avaliação da detecção (make chaos-eval): todas as falhas ligadas, inclusive a
+# replicação B2B -> ERP. Probabilidades maiores que as do demo para ter amostra em poucos dias.
+# Falhas injetadas. Cada injeção é registrada em
+# CHAOS_LEDGER_DIR/<sistema>.jsonl. As APIs leem o arquivo ao iniciar.
+
+seed: 2026
+
+b2b_store:
+  latency: { enabled: true, probability: 0.30, min_ms: 500, max_ms: 3000 }
+  outage: { enabled: true, probability: 0.15 }
+
+crm:
+  latency: { enabled: true, probability: 0.30, min_ms: 200, max_ms: 1500 }
+  outage: { enabled: true, probability: 0.15 }
+  duplicate_events: { enabled: true, probability: 0.10 }
+  out_of_order: { enabled: true, probability: 0.50 }
+
+payments:
+  latency: { enabled: true, probability: 0.30, min_ms: 200, max_ms: 1500 }
+  outage: { enabled: true, probability: 0.15 }
+  duplicate_events: { enabled: true, probability: 0.10 }
+  out_of_order: { enabled: true, probability: 0.50 }
+
+supplier_file:
+  late: { enabled: true, probability: 0.25 }
+  renamed_column: { enabled: true, probability: 0.25 }
+  wrong_encoding: { enabled: true, probability: 0.25 }
+  invalid_rows: { enabled: true, probability: 0.50, max_rows: 5 }
+
+erp:
+  # Pedido pago na loja B2B que não chega ao ERP (gera divergência na conciliação).
+  b2b_replication_gap: { enabled: true, probability: 0.05 }

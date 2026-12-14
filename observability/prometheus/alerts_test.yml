@@ -1,0 +1,96 @@
+# Testes das regras (promtool test rules): make test-alerts
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 30s
+
+tests:
+  - name: etapa com falha dispara na hora, com os rótulos da etapa
+    interval: 30s
+    input_series:
+      - series: 'hub_pipeline_last_run_failed{pipeline="elt",step="dw.fct_orders"}'
+        values: "0 0 1 1"
+      - series: hub_exporter_db_up
+        values: "1x4"
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: PipelineFalhou
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: PipelineFalhou
+        exp_alerts:
+          - exp_labels: { severity: critical, pipeline: elt, step: dw.fct_orders }
+            exp_annotations:
+              summary: "Etapa dw.fct_orders (elt) falhou"
+              description: A última execução terminou com erro; detalhe em hub_ops.pipeline_runs.error.
+              runbook: docs/runbook.md#pipelinefalhou
+
+  - name: exporter sem banco só alerta depois de 2 minutos
+    interval: 30s
+    input_series:
+      - series: hub_exporter_db_up
+        values: "0x6"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: ExporterSemBanco
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ExporterSemBanco
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: O exporter não consegue ler o Oracle
+              description: Sem leitura do banco, nenhum outro alerta do hub funciona.
+              runbook: docs/runbook.md#exportersembanco
+
+  - name: arquivo do fornecedor atrasado depois de 26 horas
+    # amostras por minuto: com intervalo de 1h a série "some" entre os pontos (lookback de 5 min)
+    interval: 1m
+    input_series:
+      # último arquivo carregado no instante 0
+      - series: hub_supplier_file_last_loaded_timestamp_seconds
+        values: "0x1700"
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: ArquivoDoFornecedorAtrasado
+        exp_alerts: []
+      - eval_time: 27h
+        alertname: ArquivoDoFornecedorAtrasado
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: Nenhum arquivo do fornecedor carregado há mais de 26 horas
+              description: O CSV diário não chegou ao SFTP ou foi rejeitado.
+              runbook: docs/runbook.md#arquivodofornecedoratrasado
+
+  - name: dead letter soma todas as origens
+    interval: 1m
+    input_series:
+      - series: 'hub_dead_letter_open{source="crm",kind="webhook"}'
+        values: "6x20"
+      - series: 'hub_dead_letter_open{source="payments",kind="webhook"}'
+        values: "5x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: DeadLetterAcimaDoLimite
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "11 itens na dead letter"
+              description: Webhooks que falharam em todas as tentativas aguardam reprocessamento.
+              runbook: docs/runbook.md#deadletteracimadolimite
+
+  - name: aviso de qualidade não dispara alerta crítico
+    interval: 30s
+    input_series:
+      - series: 'hub_dq_rule_failed{rule="no_expired_stock",severity="WARNING"}'
+        values: "1x4"
+      - series: 'hub_report_sla_missed_today'
+        values: "0x4"
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: RegraCriticaDeQualidadeReprovada
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: SlaDoRelatorioPerdido
+        exp_alerts: []

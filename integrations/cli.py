@@ -26,7 +26,7 @@ from typing import Any
 from integrations import api_sync, elt, inbox, public_apis, supplier_files
 from integrations.db import connect, fetch_all, reset_hub
 from integrations.http import ApiClient, HttpError, RetryableHttpError
-from integrations.runs import track_run
+from integrations.runs import recording_calls, track_run
 from integrations.settings import IntegrationSettings
 
 PIPELINE = "integrations"
@@ -44,7 +44,10 @@ def cmd_sync(conn: Any, settings: IntegrationSettings, args: argparse.Namespace)
             continue
         with api_sync.client_for(settings, target.source) as client:
             try:
-                with track_run(conn, PIPELINE, f"sync.{target.name}") as run:
+                with (
+                    track_run(conn, PIPELINE, f"sync.{target.name}") as run,
+                    recording_calls(conn, run, target.source, client),
+                ):
                     api_sync.sync_target(
                         conn, client, target, run, since=since, page_size=settings.page_size
                     )
@@ -91,13 +94,21 @@ def cmd_ingest_files(conn: Any, settings: IntegrationSettings, _: argparse.Names
 def cmd_public_apis(conn: Any, settings: IntegrationSettings, _: argparse.Namespace) -> int:
     cache = public_apis.FileCache(settings.public_api_cache_dir)
     bcb = ApiClient(public_apis.BCB_BASE_URL, per_minute=public_apis.PUBLIC_PER_MINUTE)
-    with bcb, track_run(conn, PIPELINE, "public_apis.bcb") as run:
+    with (
+        bcb,
+        track_run(conn, PIPELINE, "public_apis.bcb") as run,
+        recording_calls(conn, run, "bcb", bcb),
+    ):
         public_apis.load_bcb_series(
             conn, bcb, cache, run, settings.bcb_series_codes, settings.bcb_days, date.today()
         )
     print(run.summary())
     ibge = ApiClient(public_apis.IBGE_BASE_URL, per_minute=public_apis.PUBLIC_PER_MINUTE)
-    with ibge, track_run(conn, PIPELINE, "public_apis.ibge") as run:
+    with (
+        ibge,
+        track_run(conn, PIPELINE, "public_apis.ibge") as run,
+        recording_calls(conn, run, "ibge", ibge),
+    ):
         public_apis.load_ibge_municipalities(conn, ibge, cache, run)
     print(run.summary())
     print(f"  cache: {cache.hits} acertos, {cache.misses} buscas na fonte")

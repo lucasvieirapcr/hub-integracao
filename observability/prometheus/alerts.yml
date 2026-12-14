@@ -1,0 +1,70 @@
+# Alertas do hub. O que fazer em cada um: docs/runbook.md (seção com o nome do alerta).
+groups:
+  - name: hub
+    rules:
+      - alert: ExporterSemBanco
+        expr: hub_exporter_db_up == 0 or absent(hub_exporter_db_up)
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: O exporter não consegue ler o Oracle
+          description: Sem leitura do banco, nenhum outro alerta do hub funciona.
+          runbook: docs/runbook.md#exportersembanco
+
+      - alert: PipelineFalhou
+        expr: hub_pipeline_last_run_failed == 1
+        labels: { severity: critical }
+        annotations:
+          summary: "Etapa {{ $labels.step }} ({{ $labels.pipeline }}) falhou"
+          description: A última execução terminou com erro; detalhe em hub_ops.pipeline_runs.error.
+          runbook: docs/runbook.md#pipelinefalhou
+
+      - alert: SlaDoRelatorioPerdido
+        expr: hub_report_sla_missed_today == 1
+        labels: { severity: critical }
+        annotations:
+          summary: O relatório gerencial de hoje não saiu até as 7h
+          description: Veja hub_ops.report_deliveries e a DAG hub_integracao_diaria.
+          runbook: docs/runbook.md#sladorelatorioperdido
+
+      - alert: RegraCriticaDeQualidadeReprovada
+        expr: hub_dq_rule_failed{severity="CRITICAL"} == 1
+        labels: { severity: critical }
+        annotations:
+          summary: "Regra crítica {{ $labels.rule }} reprovada"
+          description: O relatório do dia não sai enquanto a regra estiver reprovada.
+          runbook: docs/runbook.md#regracriticadequalidadereprovada
+
+      - alert: ArquivoDoFornecedorAtrasado
+        expr: time() - hub_supplier_file_last_loaded_timestamp_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Nenhum arquivo do fornecedor carregado há mais de 26 horas
+          description: O CSV diário não chegou ao SFTP ou foi rejeitado.
+          runbook: docs/runbook.md#arquivodofornecedoratrasado
+
+      - alert: DeadLetterAcimaDoLimite
+        expr: sum(hub_dead_letter_open) > 10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} itens na dead letter"
+          description: Webhooks que falharam em todas as tentativas aguardam reprocessamento.
+          runbook: docs/runbook.md#deadletteracimadolimite
+
+      - alert: DivergenciaCriticaNaConciliacao
+        expr: sum by (issue_type) (hub_reconciliation_open{severity="CRITICAL"}) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} divergência(s) {{ $labels.issue_type }} em aberto"
+          description: Pedido, pagamento e nota não fecham; lista em hub_analytics.reconciliation_issues.
+          runbook: docs/runbook.md#divergenciacriticanaconciliacao
+
+      - alert: MuitasRespostas429
+        expr: sum by (source) (hub_integration_calls_24h{status_code="429"}) > 50
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.source }} devolveu {{ $value }} respostas 429 em 24 horas"
+          description: O limite configurado do nosso lado está acima do da origem.
+          runbook: docs/runbook.md#muitasrespostas429

@@ -89,6 +89,7 @@ HUB_TABLES = (
     "hub_int.file_quarantine",
     "hub_int.dead_letter",
     "hub_ops.pipeline_runs",
+    "hub_ops.integration_calls",
     # ELT: fatos antes das dimensões (chaves estrangeiras)
     "hub_dw.fct_inventory_daily",
     "hub_dw.fct_payments",

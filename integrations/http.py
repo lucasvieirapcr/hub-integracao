@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -42,6 +43,20 @@ def parse_retry_after(value: str | None) -> float | None:
         return min(max(float(value), 0.0), MAX_RETRY_AFTER_SECONDS)
     except ValueError:
         return None  # formato de data HTTP: cai no backoff normal
+
+
+@dataclass(slots=True)
+class CallStats:
+    """Chamadas de um código HTTP (0 = erro de conexão), com a latência somada e a maior."""
+
+    calls: int = 0
+    total_ms: float = 0.0
+    max_ms: float = 0.0
+
+    def add(self, elapsed_ms: float) -> None:
+        self.calls += 1
+        self.total_ms += elapsed_ms
+        self.max_ms = max(self.max_ms, elapsed_ms)
 
 
 class Throttle:
@@ -93,6 +108,7 @@ class ApiClient:
         self.max_attempts = max_attempts
         self.retries = 0
         self.status_counts: dict[int, int] = {}
+        self.call_stats: dict[int, CallStats] = {}
 
     def close(self) -> None:
         self._http.close()
@@ -114,7 +130,13 @@ class ApiClient:
 
     def _send(self, path: str, params: dict[str, Any] | None) -> httpx.Response:
         self._throttle.wait()
-        response = self._http.get(path, params=params)
+        started = time.perf_counter()
+        try:
+            response = self._http.get(path, params=params)
+        except httpx.TransportError:
+            self._count(0, started)
+            raise
+        self._count(response.status_code, started)
         self.status_counts[response.status_code] = (
             self.status_counts.get(response.status_code, 0) + 1
         )
@@ -127,6 +149,10 @@ class ApiClient:
         if response.status_code >= 400:
             raise HttpError(response.status_code, str(response.url), response.text)
         return response
+
+    def _count(self, status_code: int, started: float) -> None:
+        elapsed_ms = (time.perf_counter() - started) * 1000
+        self.call_stats.setdefault(status_code, CallStats()).add(elapsed_ms)
 
     def get_json(self, path: str, params: dict[str, Any] | None = None) -> Any:
         retrying = Retrying(

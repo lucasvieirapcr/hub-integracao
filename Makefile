@@ -23,7 +23,7 @@ export CHAOS_CONFIG_PATH := $(CHAOS_FILE)
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
         lint format typecheck test test-integration clean-volumes \
         sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub \
-        elt dq analytics report airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
+        elt dq analytics report observability-up observability-down test-alerts dashboards chaos-eval airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -115,17 +115,35 @@ analytics: ## Fechamento diário, conciliação e validade (FROM/TO opcionais)
 report: ## Envia o relatório gerencial do dia ao Mailpit (http://localhost:8025). FORCE=1 reenvia
 	$(PYTHON) -m analytics report $(if $(DATE),--date $(DATE)) $(if $(FORCE),--force)
 
+observability-up: ## Sobe exporter, Prometheus, Alertmanager e Grafana (http://localhost:3000)
+	$(COMPOSE) --profile observability up -d --build --wait --wait-timeout 300
+
+observability-down: ## Para só os containers de observabilidade
+	$(COMPOSE) --profile observability stop hub-exporter prometheus alertmanager grafana
+
+dashboards: ## Regera os painéis do Grafana (observability/dashboards/*.json)
+	$(PYTHON) -m observability.build_dashboards
+
+test-alerts: ## Testa as regras de alerta (promtool) e a configuração do Alertmanager
+	docker run --rm --entrypoint promtool -v "$(CURDIR)/observability/prometheus:/rules:ro" -w /rules prom/prometheus:v3.5.0 test rules alerts_test.yml
+	docker run --rm --entrypoint amtool -v "$(CURDIR)/observability/alertmanager:/am:ro" prom/alertmanager:v0.28.1 check-config /am/alertmanager.yml
+
+chaos-eval: ## Liga todas as falhas, simula DAYS dias (padrão 3), roda o hub e mede a detecção (docs/avaliacao_caos.md)
+	CHAOS_FILE=simulator/chaos.eval.yaml $(COMPOSE) up -d --wait b2b-store crm payments
+	CHAOS_CONFIG_PATH=simulator/chaos.eval.yaml $(PYTHON) -m observability.chaos_eval --days $(or $(DAYS),3); \
+	status=$$?; $(COMPOSE) up -d --wait b2b-store crm payments; exit $$status
+
 lint: ## ruff (lint + formatação) e mypy
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics observability scripts
 
 format: ## Formata o código com ruff
 	$(PYTHON) -m ruff check --fix .
 	$(PYTHON) -m ruff format .
 
 typecheck: ## Só o mypy
-	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics observability scripts
 
 test: ## Testes unitários (pytest)
 	$(PYTHON) -m pytest

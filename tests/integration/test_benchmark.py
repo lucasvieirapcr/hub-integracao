@@ -23,9 +23,10 @@ def conn() -> Iterator[Any]:
     connection = connect(BenchSettings())
     with connection.cursor() as cur:
         cur.execute("select count(*) from src_order_items")
-        if cur.fetchone()[0] > MAX_LINES_TO_REPLACE:
-            connection.close()
-            pytest.skip("hub_bench tem a origem do benchmark completo; não apago")
+        lines = cur.fetchone()[0]
+    if lines > MAX_LINES_TO_REPLACE:
+        connection.close()
+        pytest.skip("hub_bench tem a origem do benchmark completo; não apago")
     yield connection
     connection.close()
 
