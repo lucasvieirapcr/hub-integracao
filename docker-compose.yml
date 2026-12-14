@@ -79,6 +79,8 @@ services:
     volumes:
       - oracle-data:/opt/oracle/oradata
       - ./database:/opt/hub/database:ro
+      # modelo ONNX de embeddings baixado por make ai-model (Fase 6)
+      - ./data/models:/opt/hub/models:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh"]
       interval: 15s

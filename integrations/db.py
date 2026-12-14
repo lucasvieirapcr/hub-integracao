@@ -114,6 +114,9 @@ HUB_TABLES = (
     "hub_stg.load_watermarks",
     "hub_audit.lineage",
     "hub_ops.data_quality_results",
+    "hub_analytics.daily_sales_close",
+    "hub_analytics.reconciliation_issues",
+    "hub_analytics.inventory_expiry",
 )
 
 

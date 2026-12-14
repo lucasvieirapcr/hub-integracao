@@ -23,7 +23,7 @@ export CHAOS_CONFIG_PATH := $(CHAOS_FILE)
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
         lint format typecheck test test-integration clean-volumes \
         sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub \
-        elt dq analytics report observability-up observability-down test-alerts dashboards chaos-eval airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
+        elt dq analytics report observability-up observability-down test-alerts dashboards chaos-eval dictionary lineage ai-model-download ai-model ai-embed ai-search ai-eval airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -133,17 +133,43 @@ chaos-eval: ## Liga todas as falhas, simula DAYS dias (padrão 3), roda o hub e 
 	CHAOS_CONFIG_PATH=simulator/chaos.eval.yaml $(PYTHON) -m observability.chaos_eval --days $(or $(DAYS),3); \
 	status=$$?; $(COMPOSE) up -d --wait b2b-store crm payments; exit $$status
 
+# Modelo de embeddings pré-pronto da Oracle (all-MiniLM-L12-v2 em ONNX, Apache 2.0, ~117 MB).
+AI_MODEL_URL := https://adwc4pm.objectstorage.us-ashburn-1.oci.customer-oci.com/p/TtH6hL2y25EypZ0-rrczRZ1aXp7v1ONbRBfCiT-BDBN8WLKQ3lgyW6RxCfIFLdA6/n/adwc4pm/b/OML-ai-models/o/all_MiniLM_L12_v2_augmented.zip
+
+dictionary: ## Gera docs/data_dictionary.md a partir dos comentários do banco
+	$(PYTHON) -m ai_ready dictionary
+
+lineage: ## De onde veio o valor vendido (DATE=2026-11-12 CHANNEL=B2B)
+	$(PYTHON) -m ai_ready lineage --date $(DATE) --channel $(or $(CHANNEL),B2B)
+
+ai-model-download: ## Baixa o modelo ONNX de embeddings (~117 MB) para data/models
+	mkdir -p data/models
+	curl -sSf -o data/models/all_MiniLM_L12_v2_augmented.zip "$(AI_MODEL_URL)"
+	cd data/models && unzip -o -q all_MiniLM_L12_v2_augmented.zip
+
+ai-model: ## Carrega o modelo ONNX no Oracle (FORCE=1 recarrega)
+	$(PYTHON) -m ai_ready load-model $(if $(FORCE),--force,)
+
+ai-embed: ## Calcula os vetores das descrições de produtos
+	$(PYTHON) -m ai_ready embed
+
+ai-search: ## Busca produtos parecidos: make ai-search Q="remédio para dor de cabeça"
+	$(PYTHON) -m ai_ready search "$(Q)"
+
+ai-eval: ## Mede o acerto da busca em perguntas conhecidas (docs/avaliacao_busca.md)
+	$(PYTHON) -m ai_ready eval
+
 lint: ## ruff (lint + formatação) e mypy
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics observability scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics observability ai_ready scripts
 
 format: ## Formata o código com ruff
 	$(PYTHON) -m ruff check --fix .
 	$(PYTHON) -m ruff format .
 
 typecheck: ## Só o mypy
-	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics observability scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics observability ai_ready scripts
 
 test: ## Testes unitários (pytest)
 	$(PYTHON) -m pytest

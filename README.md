@@ -18,7 +18,7 @@ deixa os dados prontos para análise.
 | 3 | ELT, PL/SQL e orquestração (Airflow) | concluída |
 | 4 | Gargalos e otimização com benchmark | concluída |
 | 5 | Rotinas analíticas e observabilidade | concluída |
-| 6 | Nuvem, base para IA e acabamento | - |
+| 6 | Nuvem, base para IA e acabamento | base para IA pronta; nuvem e acabamento a fazer |
 
 ## Arquitetura
 
@@ -186,6 +186,34 @@ O `make chaos-eval` cruza o gabarito do caos com o que o hub registrou. Na últi
 [0023](docs/adr/0023-alertas-e-paineis-versionados.md) e
 [0024](docs/adr/0024-avaliacao-da-deteccao-com-gabarito.md).
 
+## Fase 6: base pronta para IA
+
+O esquema `hub_ai_ready` é a porta de entrada para análise e IA: visões estáveis sobre o dw
+(produtos, clientes, pedidos, itens, fechamento diário, validade e divergências), sem chaves
+técnicas e sem dados de contato dos clientes. O usuário `hub_ai_reader` lê essas visões e
+não enxerga o dw.
+
+```bash
+make dictionary                         # docs/data_dictionary.md a partir dos comentários do banco
+make lineage DATE=2026-10-30 CHANNEL=B2B  # de onde veio o valor vendido no dia
+make ai-model-download ai-model ai-embed  # modelo de embeddings (~117 MB) e vetores dos produtos
+make ai-search Q="remédio para dor de cabeça"
+make ai-eval                            # acerto da busca em 16 perguntas conhecidas
+```
+
+- **Dicionário de dados** ([docs/data_dictionary.md](docs/data_dictionary.md)): gerado dos
+  `COMMENT ON` do dw, das rotinas analíticas e da camada `ai_ready`. Um teste falha se
+  aparecer coluna sem comentário.
+- **Linhagem**: o valor de um dia e canal no relatório é recalculado no dw e cada pedido é
+  ligado à carga do dw, à da stg e ao lote de origem (leitura do ERP ou integração da loja).
+- **Busca por similaridade**: vetores das descrições de produtos no tipo `VECTOR` do Oracle,
+  calculados dentro do banco por um modelo ONNX (all-MiniLM-L12-v2). Um glossário das
+  categorias em linguagem simples levou o acerto de 8 para **12 de 16 perguntas**
+  ([resultado](docs/avaliacao_busca.md)).
+
+Decisões nos ADRs [0025](docs/adr/0025-camada-ai-ready-e-dicionario.md) e
+[0026](docs/adr/0026-busca-por-vetores-no-oracle.md).
+
 ## Mapa vaga × projeto
 
 | Requisito (Analista de Automação de Dados) | Onde aparece | Fase |
@@ -196,7 +224,7 @@ O `make chaos-eval` cruza o gabarito do caos com o que o hub registrou. Na últi
 | Gargalos e soluções escaláveis | `docs/otimizacao.md`, `make benchmark` | 4 |
 | Rotinas analíticas automatizadas e relatórios | `hub_analytics` (fechamento, conciliação, validade), relatório por e-mail com SLA | 5 |
 | Monitoramento e sustentação | Prometheus, Grafana, alertas testados, runbook, `make chaos-eval` | 5 |
-| Modernização e suporte a IA | `ai_ready/`, dicionário, linhagem, `VECTOR` | 6 |
+| Modernização e suporte a IA | camada `hub_ai_ready`, dicionário gerado do banco, linhagem consultável, busca com `VECTOR` | 6 |
 | Python para dados, automações e APIs | `simulator/`, `integrations/`, FastAPI | 1, 2 |
 | SQL e PL/SQL | packages, `MERGE`, `BULK COLLECT`/`FORALL`, SCD 2, transação autônoma, utPLSQL | 1, 3 |
 | Cloud | Oracle Cloud Free Tier | 6 |
@@ -323,11 +351,11 @@ Para ver cada passo isolado: `make sync`, `make ingest-files`, `make process-inb
 | Comando | O que roda |
 |---|---|
 | `make lint` | ruff e mypy estrito |
-| `make test` | 123 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos, cache, prazo do SLA, montagem do relatório, métricas do exporter e pontuação do caos |
+| `make test` | 129 testes pytest sem rede, incluindo a ordem das etapas do ELT, retry/429, HMAC, duplicados, fora de ordem, quarentena conferida com o gabarito do caos, cache, prazo do SLA, montagem do relatório, métricas do exporter, pontuação do caos, dicionário, linhagem e avaliação da busca |
 | `make test-alerts` | regras de alerta com `promtool` e configuração do Alertmanager |
 | `make test-dags` | carrega as DAGs na imagem do Airflow e confere dependências, pools e novas tentativas |
 | `make test-plsql` | utPLSQL dos packages do ERP, das cargas da stg e do dw (SCD 2, fora de ordem, rejeição, idempotência, backfill, pedido com data atrasada, linhagem, qualidade) e das rotinas analíticas (cancelados, idempotência, prazos e resolução das divergências, faixas de validade) |
-| `make test-integration` | contra os containers: idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`); benchmark no perfil `test` conferindo que todas as versões chegam ao mesmo resultado (pula se a origem grande estiver carregada) |
+| `make test-integration` | contra os containers: comentários em todas as colunas, linhagem que confere com o relatório, leitor da `ai_ready` sem acesso ao dw, vetores idempotentes (pula sem o modelo); idempotência do ERP e das integrações, webhook duplicado e fora de ordem, dead letter (zera o ERP para o perfil `test`); benchmark no perfil `test` conferindo que todas as versões chegam ao mesmo resultado (pula se a origem grande estiver carregada) |
 
 ## Estrutura
 
@@ -338,9 +366,10 @@ integrations/      clientes de API, receptor de webhooks, inbox, SFTP, APIs púb
 benchmark/         geração da origem grande e medição das versões da carga (Fase 4)
 analytics/         rotinas analíticas, relatório gerencial e envio com SLA (Fase 5)
 observability/     exporter, Prometheus, alertas, Alertmanager, painéis do Grafana, avaliação do caos
+ai_ready/          dicionário de dados, linhagem e busca por similaridade (Fase 6)
 dags/              DAGs do Airflow
 orchestration/     imagem do Airflow com o pacote do hub
-database/          usuários, ERP, raw/int/stg/dw/ops/analytics, log de erros, linhagem, testes utPLSQL
+database/          usuários, ERP, raw/int/stg/dw/ops/analytics/ai_ready, log de erros, linhagem, testes utPLSQL
 scripts/           .env local, utPLSQL, apoio ao Makefile
 tests/             unit/ e integration/
 docs/adr/          decisões de arquitetura

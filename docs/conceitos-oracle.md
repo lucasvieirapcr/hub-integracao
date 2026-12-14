@@ -281,3 +281,34 @@ um número. Para virar segundos: `extract(day ...) * 86400 + extract(hour ...) *
 extract(minute ...) * 60 + extract(second ...)`. Com `date`, a subtração já devolve dias
 (número), e basta multiplicar por 86400.
 
+## Fase 6
+
+### `COMMENT ON` e o dicionário que se gera sozinho
+`comment on table`/`comment on column` guardam a descrição dentro do próprio banco. Ela
+aparece nas visões `all_tab_comments` e `all_col_comments` e em qualquer cliente SQL. O
+`make dictionary` lê essas visões e escreve o `docs/data_dictionary.md`; documentação e
+estrutura mudam juntas.
+
+### `with grant option` e visões em outro esquema
+Para criar uma visão sobre tabelas de outro esquema basta ter `select` nelas. Para liberar
+essa visão a um terceiro, o dono precisa do `select ... with grant option`: senão, estaria
+repassando um acesso que não pode repassar (ORA-01720).
+
+### Tipo `VECTOR` e distância de cosseno
+`vector(384, float32)` guarda 384 números. Textos parecidos viram vetores que apontam para a
+mesma direção; `vector_distance(a, b, cosine)` vai de 0 (iguais) a 2 (opostos), e a
+similaridade é `1 - distância`. `fetch approx first n rows only` pede os n mais próximos e
+deixa o otimizador usar o índice vetorial.
+
+### Modelo ONNX dentro do banco
+`dbms_vector.load_onnx_model` carrega um modelo de embeddings como objeto do esquema
+(`user_mining_models`). Depois, `vector_embedding(modelo using texto as data)` calcula o vetor
+dentro do SQL, sem sair do banco. Um `MERGE` consegue então atualizar texto e vetor na mesma
+transação.
+
+### Índice vetorial IVF × HNSW
+IVF (`organization neighbor partitions`) agrupa os vetores em partições e só olha as mais
+próximas da pergunta; fica em disco. HNSW (`organization inmemory neighbor graph`) monta um
+grafo em memória, mais rápido, mas exige a área `vector_memory_size` no SGA. Os dois são
+aproximados: `target accuracy` diz quanto de precisão se aceita trocar por velocidade.
+
