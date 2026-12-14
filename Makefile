@@ -23,7 +23,7 @@ export CHAOS_CONFIG_PATH := $(CHAOS_FILE)
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
         lint format typecheck test test-integration clean-volumes \
         sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub \
-        elt dq airflow-up airflow-down airflow-password test-dags
+        elt dq airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -112,20 +112,28 @@ reset-hub: ## APAGA os dados do hub (raw, inbox, marcas d'água, stg, dw). YES=1
 lint: ## ruff (lint + formatação) e mypy
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy simulator source_systems integrations scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark scripts
 
 format: ## Formata o código com ruff
 	$(PYTHON) -m ruff check --fix .
 	$(PYTHON) -m ruff format .
 
 typecheck: ## Só o mypy
-	$(PYTHON) -m mypy simulator source_systems integrations scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark scripts
 
 test: ## Testes unitários (pytest)
 	$(PYTHON) -m pytest
 
-test-integration: ## Testes contra os containers (ZERA o ERP para o perfil test)
+test-integration: ## Testes contra os containers (ZERA o ERP e o hub_bench pequeno para o perfil test)
 	$(PYTHON) -m pytest -m integration --integration
+
+benchmark-data: ## Gera a origem do benchmark no esquema hub_bench (PROFILE=benchmark, ~2,3 mi de pedidos)
+	$(PYTHON) -m benchmark generate --profile $(or $(PROFILE),benchmark)
+
+benchmark: ## Mede as versões da carga do dw (docs/otimizacao.md); rode benchmark-data antes
+	$(PYTHON) -m benchmark run
+	$(PYTHON) -m benchmark api
+	$(PYTHON) -m benchmark chart
 
 clean-volumes: ## APAGA todos os dados locais (banco, SFTP, APIs). Pede confirmação.
 	@$(BOOTSTRAP_PY) scripts/make_tools.py confirm "Isto apaga TODOS os volumes do projeto." && $(COMPOSE) down -v

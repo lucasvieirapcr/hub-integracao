@@ -1,0 +1,29 @@
+SQL_ID  7h3cba3jkn6tf, child number 0
+-------------------------------------
+DELETE /*+ bench_month_heap */ FROM FCT_ORDER_LINES WHERE ORDER_DATE >= 
+:B2 AND ORDER_DATE < :B1
+ 
+Plan hash value: 393696539
+ 
+----------------------------------------------------------------------------------------
+| Id  | Operation          | Name              | Rows  | Bytes | Cost (%CPU)| Time     |
+----------------------------------------------------------------------------------------
+|   0 | DELETE STATEMENT   |                   |       |       |  1104 (100)|          |
+|   1 |  DELETE            | FCT_ORDER_LINES   |       |       |            |          |
+|*  2 |   FILTER           |                   |       |       |            |          |
+|*  3 |    INDEX RANGE SCAN| IX_FCT_LINES_DATE |   404K|  6720K|  1104   (1)| 00:00:01 |
+----------------------------------------------------------------------------------------
+ 
+Predicate Information (identified by operation id):
+---------------------------------------------------
+ 
+   2 - filter(:B1>:B2)
+   3 - access("ORDER_DATE">=:B2 AND "ORDER_DATE"<:B1)
+ 
+Hint Report (identified by operation id / Query Block Name / Object Alias):
+Total hints for statement: 1 (E - Syntax error (1))
+---------------------------------------------------------------------------
+ 
+   1 -  DEL$1
+         E -  bench_month_heap
+ 
