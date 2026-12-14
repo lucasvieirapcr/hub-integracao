@@ -67,6 +67,7 @@ alter session set current_schema = hub_stg;
 alter session set current_schema = hub_dw;
 @dw/02_views.sql
 @dw/03_pkg_load_dw.sql
+@dw/04_comments.sql
 alter session set current_schema = hub_ops;
 @ops/03_pkg_data_quality.sql
 
@@ -78,6 +79,7 @@ prompt == hub_analytics: rotinas analíticas e envio do relatório
 alter session set current_schema = hub_analytics;
 @analytics/01_tables.sql
 @analytics/02_pkg_analytics.sql
+@analytics/03_comments.sql
 alter session set current_schema = hub_ops;
 @ops/04_report_deliveries.sql
 alter session set current_schema = sys;
@@ -88,6 +90,14 @@ alter session set current_schema = hub_ops;
 @ops/05_integration_calls.sql
 alter session set current_schema = sys;
 @admin/09_monitor.sql
+
+prompt == hub_ai_ready: camada curada, dicionário, linhagem e busca por vetores
+@admin/10_ai_ready.sql
+alter session set current_schema = hub_ai_ready;
+@ai_ready/01_views.sql
+@ai_ready/02_product_search.sql
+alter session set current_schema = sys;
+@admin/11_grants_ai_ready.sql
 
 prompt == hub_bench: benchmark da Fase 4
 @admin/06_bench.sql
@@ -103,6 +113,7 @@ exec dbms_utility.compile_schema(schema => 'HUB_DW', compile_all => false);
 exec dbms_utility.compile_schema(schema => 'HUB_OPS', compile_all => false);
 exec dbms_utility.compile_schema(schema => 'HUB_ANALYTICS', compile_all => false);
 exec dbms_utility.compile_schema(schema => 'HUB_BENCH', compile_all => false);
+exec dbms_utility.compile_schema(schema => 'HUB_AI_READY', compile_all => false);
 @admin/99_check_compilation.sql
 prompt == Setup concluído
 exit

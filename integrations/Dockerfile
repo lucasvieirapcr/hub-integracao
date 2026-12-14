@@ -16,6 +16,7 @@ COPY source_systems ./source_systems
 COPY integrations ./integrations
 COPY analytics ./analytics
 COPY observability ./observability
+COPY ai_ready ./ai_ready
 RUN pip install .
 
 USER app

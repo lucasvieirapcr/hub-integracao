@@ -1,0 +1,25 @@
+# Avaliação da busca por similaridade
+
+Gerado por `make ai-eval` com o modelo `ALL_MINILM_L12_V2`. Acerto = a categoria esperada
+aparece entre os 3 primeiros resultados.
+
+**12 de 16 perguntas (75%).**
+
+| Pergunta | Esperado | Encontrado (3 primeiros) | Acertou |
+|---|---|---|---|
+| dipirona | ANALGESICO | ANALGESICO, ANALGESICO, ANALGESICO | sim |
+| remédio para dor de cabeça | ANALGESICO | ANALGESICO, ANALGESICO, ANALGESICO | sim |
+| antibiótico para infecção | ANTIBIOTICO | ANTIBIOTICO, ANTIBIOTICO, ANTIBIOTICO | sim |
+| amoxicilina | ANTIBIOTICO | ANTIBIOTICO, ANTIBIOTICO, ANTIBIOTICO | sim |
+| pressão alta | ANTI_HIPERTENSIVO | MATERIAL_HOSPITALAR, MATERIAL_HOSPITALAR, MATERIAL_HOSPITALAR | não |
+| losartana | ANTI_HIPERTENSIVO | ANTI_HIPERTENSIVO, ANTI_HIPERTENSIVO, ANTI_HIPERTENSIVO | sim |
+| colesterol alto | HIPOLIPEMIANTE | HIPOLIPEMIANTE, HIPOLIPEMIANTE, HIPOLIPEMIANTE | sim |
+| diabetes | ANTIDIABETICO | ANTIDIABETICO, ANTIDIABETICO, ANTIDIABETICO | sim |
+| falta de ar e asma | BRONCODILATADOR | ANALGESICO, MATERIAL_HOSPITALAR, MATERIAL_HOSPITALAR | não |
+| azia e gastrite | ANTIULCEROSO | ANTIULCEROSO, ANTIULCEROSO, ANTIULCEROSO | sim |
+| alergia e rinite | ANTIALERGICO | ANTIALERGICO, ANTIALERGICO, ANTIALERGICO | sim |
+| ansiedade e insônia | ANSIOLITICO | ANSIOLITICO, ANSIOLITICO, ANSIOLITICO | sim |
+| luva de procedimento | MATERIAL_HOSPITALAR | MATERIAL_HOSPITALAR, MATERIAL_HOSPITALAR, MATERIAL_HOSPITALAR | sim |
+| vitamina | SUPLEMENTO | SUPLEMENTO, SUPLEMENTO, SUPLEMENTO | sim |
+| soro na veia | SOLUCAO_PARENTERAL | ANALGESICO, ANALGESICO, ANALGESICO | não |
+| trombose | ANTICOAGULANTE | HIGIENE, HIGIENE, HIGIENE | não |

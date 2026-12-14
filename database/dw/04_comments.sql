@@ -1,0 +1,131 @@
+-- Comentários das tabelas e colunas do dw. São a fonte do docs/data_dictionary.md
+-- (make dictionary); o teste de integração falha se aparecer coluna sem comentário.
+
+comment on column load_watermarks.source_name is 'Tabela da stg lida pela carga.';
+comment on column load_watermarks.last_scn is 'Último ORA_ROWSCN carregado (marca d''água, ADR 0015).';
+comment on column load_watermarks.last_run_id is 'Execução que avançou a marca.';
+comment on column load_watermarks.updated_at is 'Quando a marca avançou.';
+
+comment on table dim_date is 'Calendário: um dia por linha.';
+comment on column dim_date.full_date is 'Data.';
+comment on column dim_date.year is 'Ano.';
+comment on column dim_date.quarter is 'Trimestre (1 a 4).';
+comment on column dim_date.month is 'Mês (1 a 12).';
+comment on column dim_date.month_name is 'Nome do mês.';
+comment on column dim_date.day_of_month is 'Dia do mês.';
+comment on column dim_date.day_name is 'Nome do dia da semana.';
+comment on column dim_date.is_weekend is 'Y no sábado e no domingo.';
+
+comment on column dim_customer.customer_sk is 'Chave substituta: uma por versão do cliente.';
+comment on column dim_customer.customer_code is 'Código do cliente (chave natural).';
+comment on column dim_customer.legal_name is 'Razão social.';
+comment on column dim_customer.trade_name is 'Nome fantasia.';
+comment on column dim_customer.customer_type is 'PHARMACY, CLINIC ou HOSPITAL.';
+comment on column dim_customer.segment is 'Segmento comercial: A, B ou C.';
+comment on column dim_customer.city_ibge_code is 'Código IBGE do município.';
+comment on column dim_customer.city_name is 'Município.';
+comment on column dim_customer.state is 'UF.';
+comment on column dim_customer.price_table_name is 'Tabela de preço no ERP.';
+comment on column dim_customer.warehouse_code is 'Centro de distribuição que atende o cliente.';
+comment on column dim_customer.is_active is 'Y se ativo no ERP.';
+comment on column dim_customer.is_erp_customer is 'N se o cliente só existe no CRM.';
+comment on column dim_customer.contact_name is 'Pessoa de contato (dado pessoal; fora da camada ai_ready).';
+comment on column dim_customer.email is 'E-mail de contato (dado pessoal; fora da camada ai_ready).';
+comment on column dim_customer.phone is 'Telefone de contato (dado pessoal; fora da camada ai_ready).';
+comment on column dim_customer.valid_from is 'Início da vigência da versão.';
+comment on column dim_customer.is_current is 'Y na versão atual.';
+comment on column dim_customer.updated_run_id is 'Última execução que sobrescreveu atributos tipo 1 (contato).';
+
+comment on table dim_product is 'Produtos (um por código).';
+comment on column dim_product.product_sk is 'Chave substituta.';
+comment on column dim_product.product_code is 'Código do produto no ERP.';
+comment on column dim_product.description is 'Descrição comercial.';
+comment on column dim_product.category is 'Categoria.';
+comment on column dim_product.active_ingredient is 'Princípio ativo.';
+comment on column dim_product.manufacturer is 'Fabricante.';
+comment on column dim_product.pack_size is 'Unidades por embalagem.';
+comment on column dim_product.requires_prescription is 'Y se exige receita.';
+comment on column dim_product.list_price is 'Preço de lista (R$).';
+comment on column dim_product.b2b_unit_price is 'Preço na loja B2B (R$).';
+comment on column dim_product.is_active is 'Y se ativo.';
+
+comment on table dim_lot is 'Lotes de produto, com fabricação e validade.';
+comment on column dim_lot.lot_sk is 'Chave substituta.';
+comment on column dim_lot.lot_id is 'Identificador do lote no ERP.';
+comment on column dim_lot.product_sk is 'Produto do lote.';
+comment on column dim_lot.lot_number is 'Número do lote.';
+comment on column dim_lot.manufactured_on is 'Data de fabricação.';
+comment on column dim_lot.expires_on is 'Data de validade.';
+
+comment on table fct_orders is 'Pedidos do ERP, um por linha.';
+comment on column fct_orders.order_id is 'Número do pedido no ERP.';
+comment on column fct_orders.order_date_key is 'Data do pedido (dim_date).';
+comment on column fct_orders.customer_code is 'Código do cliente.';
+comment on column fct_orders.warehouse_code is 'Centro de distribuição.';
+comment on column fct_orders.channel is 'PHONE, SALES_REP ou B2B.';
+comment on column fct_orders.external_order_ref is 'Referência do pedido na loja B2B.';
+comment on column fct_orders.status is 'OPEN, CONFIRMED, INVOICED ou CANCELLED.';
+comment on column fct_orders.total_amount is 'Valor total (R$).';
+comment on column fct_orders.item_count is 'Linhas do pedido.';
+comment on column fct_orders.total_quantity is 'Unidades no pedido.';
+comment on column fct_orders.invoice_number is 'Nota fiscal; nulo se não faturado.';
+comment on column fct_orders.invoiced_at is 'Quando foi faturado.';
+
+comment on table fct_order_items is 'Itens dos pedidos do ERP.';
+comment on column fct_order_items.order_id is 'Número do pedido no ERP.';
+comment on column fct_order_items.line_number is 'Linha do item.';
+comment on column fct_order_items.order_date_key is 'Data do pedido (dim_date).';
+comment on column fct_order_items.customer_sk is 'Versão do cliente na data do pedido.';
+comment on column fct_order_items.product_sk is 'Produto.';
+comment on column fct_order_items.quantity is 'Unidades.';
+comment on column fct_order_items.unit_price is 'Preço unitário cobrado (R$).';
+comment on column fct_order_items.line_amount is 'Valor da linha (R$).';
+
+comment on table fct_payments is 'Pagamentos da loja B2B (gateway).';
+comment on column fct_payments.payment_id is 'Identificador no gateway.';
+comment on column fct_payments.order_ref is 'Pedido na loja B2B.';
+comment on column fct_payments.created_date_key is 'Data de criação (dim_date).';
+comment on column fct_payments.customer_sk is 'Cliente atual na data do pagamento.';
+comment on column fct_payments.method is 'Meio de pagamento.';
+comment on column fct_payments.status is 'Situação no gateway.';
+comment on column fct_payments.amount is 'Valor (R$).';
+comment on column fct_payments.approved_at is 'Quando foi aprovado.';
+comment on column fct_payments.declined_at is 'Quando foi recusado.';
+comment on column fct_payments.refunded_at is 'Quando foi estornado.';
+
+comment on table fct_inventory_daily is 'Foto diária do estoque por lote e centro de distribuição.';
+comment on column fct_inventory_daily.snapshot_date_key is 'Data da foto (dim_date).';
+comment on column fct_inventory_daily.warehouse_code is 'Centro de distribuição.';
+comment on column fct_inventory_daily.lot_sk is 'Lote.';
+comment on column fct_inventory_daily.product_sk is 'Produto.';
+comment on column fct_inventory_daily.qty_on_hand is 'Unidades em estoque.';
+comment on column fct_inventory_daily.qty_reserved is 'Unidades reservadas para pedidos.';
+comment on column fct_inventory_daily.qty_available is 'Unidades livres (estoque menos reservas).';
+comment on column fct_inventory_daily.days_to_expiry is 'Dias até vencer (negativo = vencido).';
+
+comment on column dim_customer.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column dim_customer.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column dim_customer.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column dim_product.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column dim_product.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column dim_product.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column dim_product.source_row_hash is 'Hash da linha de origem; o MERGE só atualiza quando muda.';
+comment on column dim_lot.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column dim_lot.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column dim_lot.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column dim_lot.source_row_hash is 'Hash da linha de origem; o MERGE só atualiza quando muda.';
+comment on column fct_orders.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column fct_orders.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column fct_orders.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column fct_order_items.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column fct_order_items.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column fct_order_items.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column fct_order_items.source_row_hash is 'Hash da linha de origem; o MERGE só atualiza quando muda.';
+comment on column fct_payments.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column fct_payments.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column fct_payments.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column fct_payments.source_row_hash is 'Hash da linha de origem; o MERGE só atualiza quando muda.';
+comment on column fct_inventory_daily.source_system is 'Sistema de origem (erp, b2b_store, crm, payments, supplier).';
+comment on column fct_inventory_daily.source_batch_id is 'Lote de origem: execução que leu o ERP ou lote da raw (hub_ops.pipeline_runs).';
+comment on column fct_inventory_daily.load_run_id is 'Execução que gravou a versão atual da linha no dw.';
+comment on column fct_inventory_daily.source_row_hash is 'Hash da linha de origem; o MERGE só atualiza quando muda.';

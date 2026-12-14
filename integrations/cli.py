@@ -258,7 +258,9 @@ def cmd_dq(conn: Any, _: IntegrationSettings, __: argparse.Namespace) -> int:
 def cmd_reset(conn: Any, _: IntegrationSettings, args: argparse.Namespace) -> int:
     if not args.yes:
         print("Isto apaga todos os dados do hub (raw, inbox, marcas d'água, quarentena,")
-        print("dead letter, stg, dw e execuções). Rode de novo com --yes para confirmar.")
+        print(
+            "dead letter, stg, dw, rotinas analíticas e execuções). Rode de novo com --yes para confirmar."
+        )
         return 1
     deleted = reset_hub(conn)
     print(f"Hub zerado: {sum(deleted.values())} linhas apagadas em {len(deleted)} tabelas")

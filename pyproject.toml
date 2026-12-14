@@ -34,7 +34,7 @@ dev = [
 ]
 
 [tool.setuptools.packages.find]
-include = ["simulator*", "source_systems*", "integrations*", "benchmark*", "analytics*", "observability*"]
+include = ["simulator*", "source_systems*", "integrations*", "benchmark*", "analytics*", "observability*", "ai_ready*"]
 
 [tool.setuptools.package-data]
 simulator = ["*.yaml"]
