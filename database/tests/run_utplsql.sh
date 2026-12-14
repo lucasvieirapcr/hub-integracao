@@ -39,6 +39,19 @@ grant select on hub_ops.data_quality_results to hub_test;
 grant execute on hub_stg.pkg_load_stg to hub_test;
 grant execute on hub_dw.pkg_load_dw to hub_test;
 grant execute on hub_ops.pkg_data_quality to hub_test;
+-- analytics: os cenários são montados direto no dw
+begin
+    for t in (select table_name from dba_tables where owner = 'HUB_DW'
+                 and table_name in ('FCT_ORDERS', 'FCT_ORDER_ITEMS', 'FCT_PAYMENTS',
+                                    'DIM_PRODUCT', 'DIM_LOT', 'FCT_INVENTORY_DAILY')) loop
+        execute immediate 'grant insert, update, delete on hub_dw.' || t.table_name || ' to hub_test';
+    end loop;
+    for t in (select table_name from dba_tables where owner = 'HUB_ANALYTICS') loop
+        execute immediate 'grant select on hub_analytics.' || t.table_name || ' to hub_test';
+    end loop;
+end;
+/
+grant execute on hub_analytics.pkg_analytics to hub_test;
 exit
 SQL
 
@@ -71,6 +84,7 @@ grant execute on test_fixtures to hub_test;
 connect hub_test/"${HUB_DB_PASSWORD}"@//localhost:1521/${PDB}
 set serveroutput on size unlimited
 @tests/hub/test_elt.sql
+@tests/hub/test_analytics.sql
 
 declare
     l_invalid pls_integer;

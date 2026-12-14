@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import date
 from typing import Any
 
+from analytics import delivery, routines
 from integrations import api_sync, elt, inbox, public_apis, supplier_files
 from integrations.db import connect
 from integrations.http import ApiClient
@@ -119,3 +120,24 @@ def quality_checks(settings: IntegrationSettings | None = None) -> dict[str, int
     if result.failed_critical:
         raise DataQualityError(f"{result.failed_critical} regra(s) crítica(s) reprovada(s)")
     return {"failed_critical": 0, "failed_warning": result.failed_warning}
+
+
+def analytics_routine(
+    name: str, date_to: str | date | None = None, settings: IntegrationSettings | None = None
+) -> dict[str, Any]:
+    with _connection(settings) as (conn, _):
+        runs = routines.run_analytics(conn, None, _parse_date(date_to), only=(name,), report=print)
+    return _summary(runs[0])
+
+
+def management_report(
+    report_date: str | date | None = None, settings: IntegrationSettings | None = None
+) -> dict[str, Any]:
+    with _connection(settings) as (conn, cfg):
+        result = delivery.deliver_report(conn, cfg, _parse_date(report_date))
+    return {
+        "report_date": result.report_date.isoformat(),
+        "skipped": result.skipped,
+        "channels": list(result.channels),
+        "sla_met": result.sla_met,
+    }

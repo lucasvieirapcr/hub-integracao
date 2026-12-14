@@ -23,7 +23,7 @@ export CHAOS_CONFIG_PATH := $(CHAOS_FILE)
 .PHONY: help install env up down ps logs db-setup utplsql test-plsql seed simulate \
         lint format typecheck test test-integration clean-volumes \
         sync ingest-files process-inbox public-apis integrate supplier-file hub-status reset-hub \
-        elt dq airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
+        elt dq analytics report airflow-up airflow-down airflow-password test-dags benchmark-data benchmark
 
 help: ## Lista os comandos disponíveis
 	@$(BOOTSTRAP_PY) scripts/make_tools.py help
@@ -109,17 +109,23 @@ reset-hub: ## APAGA os dados do hub (raw, inbox, marcas d'água, stg, dw). YES=1
 	@$(BOOTSTRAP_PY) scripts/make_tools.py confirm "Isto apaga todos os dados do hub (hub_raw, hub_int, hub_stg, hub_dw, hub_ops)."
 	$(PYTHON) -m integrations.cli reset --yes
 
+analytics: ## Fechamento diário, conciliação e validade (FROM/TO opcionais)
+	$(PYTHON) -m analytics run $(if $(FROM),--from $(FROM)) $(if $(TO),--to $(TO))
+
+report: ## Envia o relatório gerencial do dia ao Mailpit (http://localhost:8025). FORCE=1 reenvia
+	$(PYTHON) -m analytics report $(if $(DATE),--date $(DATE)) $(if $(FORCE),--force)
+
 lint: ## ruff (lint + formatação) e mypy
 	$(PYTHON) -m ruff check .
 	$(PYTHON) -m ruff format --check .
-	$(PYTHON) -m mypy simulator source_systems integrations benchmark scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics scripts
 
 format: ## Formata o código com ruff
 	$(PYTHON) -m ruff check --fix .
 	$(PYTHON) -m ruff format .
 
 typecheck: ## Só o mypy
-	$(PYTHON) -m mypy simulator source_systems integrations benchmark scripts
+	$(PYTHON) -m mypy simulator source_systems integrations benchmark analytics scripts
 
 test: ## Testes unitários (pytest)
 	$(PYTHON) -m pytest

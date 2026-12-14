@@ -38,6 +38,18 @@ def test_daily_dag_order(dagbag: DagBag) -> None:
     assert dag.max_active_runs == 1
 
 
+def test_report_runs_after_quality_and_analytics(dagbag: DagBag) -> None:
+    dag = dagbag.dags["hub_integracao_diaria"]
+    for name in ("daily_sales", "reconciliation", "inventory_expiry"):
+        assert "data_quality" in dag.get_task(f"analytics.{name}").upstream_task_ids
+    assert dag.get_task("management_report").upstream_task_ids == {
+        "analytics.daily_sales",
+        "analytics.reconciliation",
+        "analytics.inventory_expiry",
+    }
+    assert dag.get_task("management_report").retries == 0
+
+
 def test_tasks_use_pools_and_retries(dagbag: DagBag) -> None:
     dag = dagbag.dags["hub_integracao_diaria"]
     for task in dag.tasks:

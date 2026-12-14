@@ -1,4 +1,4 @@
-"""DAGs do hub: integração diária e reprocessamento do ELT por intervalo.
+"""DAGs do hub: integração diária (até o relatório gerencial) e reprocessamento do ELT.
 
 As tarefas só chamam integrations.orchestration; a lógica fica no pacote e no banco.
 """
@@ -10,6 +10,7 @@ from typing import Any
 
 from airflow.sdk import Param, dag, task, task_group
 
+from analytics import routines
 from integrations import elt, orchestration
 
 DEFAULT_ARGS: dict[str, Any] = {
@@ -62,6 +63,18 @@ def data_quality() -> dict[str, int]:
     return orchestration.quality_checks()
 
 
+@task(pool=ORACLE_POOL)
+def analytics_routine(name: str) -> dict[str, Any]:
+    return orchestration.analytics_routine(name)
+
+
+# Sem novas tentativas automáticas: um e-mail que saiu e falhou depois não pode ser
+# reenviado em dobro. O envio é idempotente por dia; reenviar é decisão manual (runbook).
+@task(pool=APIS_POOL, retries=0)
+def management_report() -> dict[str, Any]:
+    return orchestration.management_report()
+
+
 def _elt(date_from: str | None = None, date_to: str | None = None) -> Any:
     """stg em paralelo; no dw, cada etapa espera só as dimensões de que depende."""
 
@@ -91,7 +104,7 @@ def _elt(date_from: str | None = None, date_to: str | None = None) -> Any:
 
 @dag(
     dag_id="hub_integracao_diaria",
-    description="Origens -> raw -> stg -> dw -> qualidade",
+    description="Origens -> raw -> stg -> dw -> qualidade -> analytics -> relatório (SLA 7h)",
     schedule="0 6 * * *",
     start_date=datetime(2026, 12, 1, tzinfo=UTC),
     catchup=False,
@@ -110,9 +123,14 @@ def hub_integracao_diaria() -> None:
         for source in ("bcb", "ibge"):
             public_api.override(task_id=f"public_api_{source}")(source)
 
+    @task_group(group_id="analytics")
+    def analytics() -> None:
+        for name in routines.ROUTINES:
+            analytics_routine.override(task_id=name)(name)
+
     stg_group, dw_group = _elt()
     ingestao() >> stg_group
-    dw_group >> data_quality()
+    dw_group >> data_quality() >> analytics() >> management_report()
 
 
 @dag(
